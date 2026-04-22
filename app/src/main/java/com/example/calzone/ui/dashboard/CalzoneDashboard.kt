@@ -1,16 +1,12 @@
 ﻿package com.example.calzone.ui.dashboard
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -56,7 +52,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
@@ -68,7 +63,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,7 +71,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -97,13 +90,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -129,7 +126,6 @@ import com.example.calzone.data.sync.EventSharePayload
 import com.example.calzone.ui.sync.IncomingSharedEventSheet
 import com.example.calzone.ui.viewmodel.CalendarViewMode
 import com.example.calzone.ui.viewmodel.CalzoneViewModel
-import com.example.calzone.ui.viewmodel.ExpandedEventItem
 import com.example.calzone.ui.viewmodel.UiState
 import com.example.calzone.ui.settings.SettingsViewModel
 import kotlinx.coroutines.delay
@@ -173,22 +169,6 @@ fun parseEventColor(hex: String): Color = runCatching {
     Color(android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex"))
 }.getOrDefault(CAL_ACCENT)
 
-/**
- * Build a date ? events map in O(n) so individual cells can do O(1) lookup
- * instead of filtering the full list every recomposition.
- */
-internal fun buildEventsByDate(events: List<EventEntity>): Map<LocalDate, List<EventEntity>> {
-    val map = HashMap<LocalDate, MutableList<EventEntity>>(events.size * 2)
-    events.forEach { ev ->
-        runCatching {
-            OffsetDateTime.parse(ev.startTimeIso, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-                .toLocalDate()
-        }.getOrNull()?.let { date ->
-            map.getOrPut(date) { mutableListOf() }.add(ev)
-        }
-    }
-    return map
-}
 
 internal fun eventStartTime(ev: EventEntity): LocalTime? = runCatching {
     OffsetDateTime.parse(ev.startTimeIso, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toLocalTime()
@@ -347,35 +327,30 @@ fun CalzoneDashboard(
         }
     }
 
+    val drawerScrimColor = when (themeMode) {
+        "LIGHT" -> Color(0xB3000000)
+        "DARK" -> Color(0xD9000000)
+        else -> Color(0xEA000000)
+    }
+
     ModalNavigationDrawer(
         drawerState   = drawerState,
         drawerContent = {
             CalzoneDrawer(
-                today           = today,
+                themeMode       = themeMode,
                 viewMode        = viewMode,
                 lockTimezone    = lockTimezone,
                 deletedCount    = deletedEvents.size,
-                onViewChange    = { mode ->
-                    viewModel.viewMode.value = mode
-                    scope.launch { drawerState.close() }
-                },
-                onTodayClick    = {
-                    viewModel.selectedDate.value = today
-                    displayedDate = today
-                    viewModel.viewMode.value = CalendarViewMode.MONTH
-                    todayBounce++
-                    scope.launch { drawerState.close() }
-                },
+                onDismiss       = { scope.launch { drawerState.close() } },
                 onToggleLockTz  = { viewModel.toggleLockTimezone() },
                 onSearchClick    = { showSearch = true; scope.launch { drawerState.close() } },
                 onTrashClick     = { showTrash = true; scope.launch { drawerState.close() } },
                 onDevToolsClick  = { showDevTools = true; scope.launch { drawerState.close() } },
-                onSettingsClick  = { showSettings = true; scope.launch { drawerState.close() } },
                 onBranchesClick  = { showBranches = true; scope.launch { drawerState.close() } },
                 onP2pSyncClick   = { showP2pSync = true; scope.launch { drawerState.close() } }
             )
         },
-        scrimColor = Color(0x99000000)
+        scrimColor = drawerScrimColor
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
@@ -389,7 +364,6 @@ fun CalzoneDashboard(
                         today           = today,
                         viewMode        = viewMode,
                         onMenuClick     = { scope.launch { drawerState.open() } },
-                        onViewChange    = { viewModel.viewMode.value = it },
                         onTodayClick    = {
                             viewModel.selectedDate.value = today
                             displayedDate = today
@@ -397,7 +371,6 @@ fun CalzoneDashboard(
                             todayBounce++
                         },
                         onSearchClick   = { showSearch = true },
-                        onSettingsClick = { showSettings = true },
                         onSPenClick     = { showSPenCanvas = true },
                         onDevToolsClick = { showDevTools = true }
                     )
@@ -412,7 +385,7 @@ fun CalzoneDashboard(
                             Row(modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp)) {
                                 Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(CAL_SURFACE)
                                         .padding(2.dp)
                                 ) {
@@ -425,13 +398,13 @@ fun CalzoneDashboard(
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(18.dp))
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .background(if (active) CAL_ACCENT else Color.Transparent)
                                                 .clickable(
                                                     indication = null,
                                                     interactionSource = remember { MutableInteractionSource() }
                                                 ) { viewModel.viewMode.value = mode }
-                                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                                .padding(horizontal = 13.dp, vertical = 6.dp)
                                         ) {
                                             Text(
                                                 text       = label,
@@ -452,7 +425,7 @@ fun CalzoneDashboard(
                             modifier       = Modifier.weight(1f)
                         ) { mode ->
                             when (mode) {
-                                CalendarViewMode.YEAR -> YearView(
+                                CalendarViewMode.YEAR -> YearViewPager(
                                     today           = today,
                                     selectedDate    = selectedDate,
                                     eventsByDate    = eventsByDate,
@@ -460,6 +433,9 @@ fun CalzoneDashboard(
                                         viewModel.selectedDate.value = ym.atDay(1)
                                         displayedDate = ym.atDay(1)
                                         viewModel.viewMode.value = CalendarViewMode.MONTH
+                                    },
+                                    onVisibleChange = { year ->
+                                        displayedDate = LocalDate.of(year, 1, 1)
                                     },
                                     modifier        = Modifier.fillMaxSize()
                                 )
@@ -529,7 +505,6 @@ fun CalzoneDashboard(
                         onTap    = {},
                         modifier = Modifier.fillMaxSize().padding(pad)
                     )
-
                     // -- Z Fold fully unfolded � two-pane ---------------------
                     is FoldingState.FoldUnfolded -> FoldTwoPaneLayout(
                         hingeWidthPx = fold.hingeWidthPx,
@@ -567,6 +542,7 @@ fun CalzoneDashboard(
                                 onViewChange  = { viewModel.viewMode.value = it },
                                 onMenuClick   = { scope.launch { drawerState.open() } },
                                 onSearchClick = { showSearch = true },
+                                onSPenClick   = { showSPenCanvas = true },
                                 onDevToolsClick = { showDevTools = true },
                                 modifier      = Modifier.fillMaxSize()
                             )
@@ -627,12 +603,6 @@ fun CalzoneDashboard(
                             color      = CAL_TEXT,
                             fontSize   = 14.sp,
                             fontWeight = FontWeight.Medium
-                        )
-                        Icon(
-                            imageVector        = Icons.Default.Add,
-                            contentDescription = null,
-                            tint               = CAL_ACCENT,
-                            modifier           = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -777,197 +747,251 @@ fun CalzoneDashboard(
 
 @Composable
 private fun CalzoneDrawer(
-    today           : LocalDate,
+    themeMode       : String,
     viewMode        : CalendarViewMode,
     lockTimezone    : Boolean,
     deletedCount    : Int,
-    onViewChange    : (CalendarViewMode) -> Unit,
-    onTodayClick    : () -> Unit,
+    onDismiss       : () -> Unit,
     onToggleLockTz  : () -> Unit,
     onSearchClick   : () -> Unit,
     onTrashClick    : () -> Unit,
     onDevToolsClick : () -> Unit,
-    onSettingsClick : () -> Unit,
     onBranchesClick : () -> Unit,
     onP2pSyncClick  : () -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val isLargeFoldLayout = configuration.screenWidthDp >= 700
+    val drawerWidthFraction = if (isLargeFoldLayout) 0.46f else 0.82f
+    val drawerCornerRadius = 16.dp
+    val drawerSurfaceAlpha = 0.97f
+    val drawerBlurRadius = 16.dp
+
     ModalDrawerSheet(
-        drawerContainerColor = CAL_DRAWER_BG,
+        drawerContainerColor = Color.Transparent,
         drawerContentColor   = CAL_TEXT,
-        modifier             = Modifier.width(280.dp)
+        drawerShape          = RoundedCornerShape(drawerCornerRadius),
+        modifier             = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(drawerWidthFraction)
+            .padding(start = if (isLargeFoldLayout) 20.dp else 0.dp, top = 0.dp, bottom = 12.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(drawerCornerRadius))
+                .blur(drawerBlurRadius)
+                .background(CAL_DRAWER_BG.copy(alpha = drawerSurfaceAlpha))
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
             ) {
-                // App name
-                Text("Calzone", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = CAL_ACCENT,
-                    letterSpacing = 1.5.sp)
-                Spacer(modifier = Modifier.height(10.dp))
-                // Big date widget — tappable to jump to today
                 Row(
-                    modifier          = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(CAL_CARD)
-                        .clickable(onClick = onTodayClick)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Large day-of-month circle
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(CAL_ACCENT)
-                    ) {
-                        Text(
-                            text       = today.dayOfMonth.toString(),
-                            color      = Color.White,
-                            fontSize   = 26.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column {
-                        Text(
-                            text          = DateTimeFormatter.ofPattern("MMMM yyyy").format(today),
-                            color         = CAL_TEXT,
-                            fontSize      = 15.sp,
-                            fontWeight    = FontWeight.SemiBold
-                        )
-                        Text(
-                            text      = today.dayOfWeek
-                                .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()),
-                            color     = CAL_TEXT_DIM,
-                            fontSize  = 12.sp
-                        )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Menu, null, tint = CAL_TEXT, modifier = Modifier.size(24.dp))
                     }
                 }
-            }
-            HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp)
 
-            NavigationDrawerItem(
-                label    = { Text("Today", fontSize = 14.sp) },
-                icon     = { Icon(Icons.Default.CalendarToday, null, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onTodayClick,
-                colors   = drawerItemColors()
-            )
-            NavigationDrawerItem(
-                label    = { Text("Search", fontSize = 14.sp) },
-                icon     = { Icon(Icons.Default.Search, null, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onSearchClick,
-                colors   = drawerItemColors()
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-            DrawerSectionLabel("VIEWS")
-
-            CalendarViewMode.entries.forEach { mode ->
-                NavigationDrawerItem(
-                    label    = { Text(mode.name[0] + mode.name.drop(1).lowercase(), fontSize = 14.sp) },
-                    selected = viewMode == mode,
-                    onClick  = { onViewChange(mode) },
-                    colors   = drawerItemColors()
+                DrawerSearchBar(
+                    onClick = onSearchClick,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
-            }
 
-            HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
-            DrawerSectionLabel("MY CALENDARS")
+                DrawerDottedDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
 
-            listOf("#4285F4" to "Personal", "#34A853" to "Work", "#EA4335" to "Birthdays")
-                .forEach { (hex, label) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable {}
-                            .padding(horizontal = 20.dp, vertical = 11.dp),
-                        verticalAlignment     = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(12.dp).clip(CircleShape)
-                                .background(parseEventColor(hex))
-                        )
-                        Text(label, fontSize = 14.sp, color = CAL_TEXT)
-                    }
-                }
-
-            HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
-            DrawerSectionLabel("SETTINGS")
-
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { onToggleLockTz() }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(Icons.Default.Settings, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Lock time zone", fontSize = 14.sp, color = CAL_TEXT)
-                    Text(
-                        if (lockTimezone) "Events keep saved zone" else "Auto-adjust to local zone",
-                        fontSize = 11.sp, color = CAL_TEXT_DIM
+                DrawerSectionLabel("VIEWS")
+                CalendarViewMode.entries.forEach { mode ->
+                    DrawerViewItem(
+                        label    = drawerViewLabel(mode),
+                        selected = viewMode == mode,
+                        onClick  = {
+                            // View switching handled via top bar/gestures
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
-                ToggleChip(on = lockTimezone)
-            }
-            NavigationDrawerItem(
-                label    = { Text("Advanced Settings", fontSize = 14.sp) },
-                icon     = { Icon(Icons.Default.Settings, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onSettingsClick,
-                colors   = drawerItemColors()
-            )
 
-            HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
+                DrawerDottedDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
 
-            NavigationDrawerItem(
-                label  = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Recycle Bin", fontSize = 14.sp)
-                        if (deletedCount > 0) {
+                DrawerSectionLabel("MY CALENDARS")
+
+                listOf("#4285F4" to "Personal", "#34A853" to "Work", "#EA4335" to "Birthdays")
+                    .forEach { (hex, label) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {}
+                                .padding(horizontal = 22.dp, vertical = 11.dp),
+                            verticalAlignment     = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(18.dp).clip(CircleShape)
-                                    .background(CAL_TEXT_DIM.copy(alpha = 0.3f))
-                            ) { Text(deletedCount.toString(), fontSize = 9.sp, color = CAL_TEXT_DIM) }
+                                modifier = Modifier.size(12.dp).clip(CircleShape)
+                                    .background(parseEventColor(hex))
+                            )
+                            Text(label, fontSize = 14.sp, color = CAL_TEXT)
                         }
                     }
-                },
-                icon     = { Icon(Icons.Default.DeleteSweep, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onTrashClick,
-                colors   = drawerItemColors()
-            )
-            NavigationDrawerItem(
-                label    = { Text("JSON Calendar Addition", fontSize = 13.sp, color = CAL_TEXT_DIM) },
-                icon     = { Icon(Icons.Default.Code, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(18.dp)) },
-                selected = false,
-                onClick  = onDevToolsClick,
-                colors   = drawerItemColors()
-            )
-            NavigationDrawerItem(
-                label    = { Text("Schedule Branches", fontSize = 14.sp) },
-                icon     = { Icon(Icons.Default.AccountTree, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onBranchesClick,
-                colors   = drawerItemColors()
-            )
-            NavigationDrawerItem(
-                label    = { Text("Nearby Share", fontSize = 14.sp) },
-                icon     = { Icon(Icons.Default.Bluetooth, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onP2pSyncClick,
-                colors   = drawerItemColors()
-            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                DrawerDottedDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onToggleLockTz() }
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                    verticalAlignment     = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Default.Settings, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lock time zone", fontSize = 14.sp, color = CAL_TEXT)
+                        Text(
+                            if (lockTimezone) "Events keep saved zone" else "Auto-adjust to local zone",
+                            fontSize = 11.sp, color = CAL_TEXT_DIM
+                        )
+                    }
+                    ToggleChip(on = lockTimezone)
+                }
+
+                DrawerDottedDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+
+                NavigationDrawerItem(
+                    label  = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Recycle Bin", fontSize = 14.sp)
+                            if (deletedCount > 0) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(18.dp).clip(CircleShape)
+                                        .background(CAL_TEXT_DIM.copy(alpha = 0.3f))
+                                ) { Text(deletedCount.toString(), fontSize = 9.sp, color = CAL_TEXT_DIM) }
+                            }
+                        }
+                    },
+                    icon     = { Icon(Icons.Default.DeleteSweep, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
+                    selected = false,
+                    onClick  = onTrashClick,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                    colors   = drawerItemColors()
+                )
+                NavigationDrawerItem(
+                    label    = { Text("JSON Calendar Addition", fontSize = 13.sp, color = CAL_TEXT_DIM) },
+                    icon     = { Icon(Icons.Default.Code, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(18.dp)) },
+                    selected = false,
+                    onClick  = onDevToolsClick,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                    colors   = drawerItemColors()
+                )
+                NavigationDrawerItem(
+                    label    = { Text("Schedule Branches", fontSize = 14.sp) },
+                    icon     = { Icon(Icons.Default.AccountTree, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
+                    selected = false,
+                    onClick  = onBranchesClick,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                    colors   = drawerItemColors()
+                )
+                NavigationDrawerItem(
+                    label    = { Text("Nearby Share", fontSize = 14.sp) },
+                    icon     = { Icon(Icons.Default.Bluetooth, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
+                    selected = false,
+                    onClick  = onP2pSyncClick,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                    colors   = drawerItemColors()
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
+}
+
+@Composable
+private fun DrawerDottedDivider(modifier: Modifier = Modifier) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(8.dp)
+    ) {
+        drawLine(
+            color = CAL_TEXT.copy(alpha = 0.58f),
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = 4f,
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f, 16f), 0f)
+        )
+    }
+}
+
+@Composable
+private fun DrawerSearchBar(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(CAL_CARD.copy(alpha = 0.94f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Default.Search, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp))
+        Text("Search", color = CAL_TEXT_DIM, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun DrawerViewItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) CAL_CARD.copy(alpha = 0.98f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            Icons.Default.CalendarToday,
+            null,
+            tint = if (selected) CAL_TEXT else CAL_TEXT.copy(alpha = 0.95f),
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            color = CAL_TEXT,
+            fontSize = 16.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+private fun drawerViewLabel(mode: CalendarViewMode): String = when (mode) {
+    CalendarViewMode.AGENDA -> "Schedule"
+    else -> mode.name[0] + mode.name.drop(1).lowercase()
 }
 
 @Composable private fun DrawerSectionLabel(text: String) {
@@ -991,11 +1015,11 @@ private fun CalzoneDrawer(
 }
 
 @Composable private fun drawerItemColors() = NavigationDrawerItemDefaults.colors(
-    selectedContainerColor   = CAL_ACCENT.copy(alpha = 0.18f),
+    selectedContainerColor   = CAL_CARD.copy(alpha = 0.96f),
     unselectedContainerColor = Color.Transparent,
     selectedTextColor        = CAL_TEXT,
     unselectedTextColor      = CAL_TEXT,
-    selectedIconColor        = CAL_ACCENT,
+    selectedIconColor        = CAL_TEXT,
     unselectedIconColor      = CAL_TEXT_DIM
 )
 
@@ -1007,16 +1031,14 @@ private fun CalendarTopBar(
     today           : LocalDate,
     viewMode        : CalendarViewMode,
     onMenuClick     : () -> Unit,
-    onViewChange    : (CalendarViewMode) -> Unit,
     onTodayClick    : () -> Unit,
     onSearchClick   : () -> Unit,
-    onSettingsClick : () -> Unit,
     onSPenClick     : () -> Unit,
     onDevToolsClick : () -> Unit
 ) {
     // Compute view-aware title � Samsung One UI 6.0 shows large bold date context
     val titleText = when (viewMode) {
-        CalendarViewMode.YEAR      -> DateTimeFormatter.ofPattern("MMMM d, yyyy").format(displayedDate)
+        CalendarViewMode.YEAR      -> DateTimeFormatter.ofPattern("yyyy").format(displayedDate)
         CalendarViewMode.DAY       -> DateTimeFormatter.ofPattern("MMMM d, yyyy").format(displayedDate)
         else                       -> DateTimeFormatter.ofPattern("MMMM yyyy").format(displayedDate)
     }
@@ -1133,14 +1155,51 @@ private fun DayOfWeekHeader() {
 // --- Year view ----------------------------------------------------------------
 
 @Composable
-private fun YearView(
+private fun YearViewPager(
     today        : LocalDate,
     selectedDate : LocalDate,
     eventsByDate : Map<LocalDate, List<EventEntity>>,
     onMonthTap   : (YearMonth) -> Unit,
+    onVisibleChange : (Int) -> Unit,
     modifier     : Modifier = Modifier
 ) {
-    val year        = selectedDate.year
+    val haptic = LocalHapticFeedback.current
+    val initPage = remember { CENTER + (selectedDate.year - today.year) }
+    val pagerState = rememberPagerState(initialPage = initPage) { Int.MAX_VALUE }
+    val targetPage by remember(selectedDate.year) {
+        derivedStateOf { CENTER + (selectedDate.year - today.year) }
+    }
+
+    LaunchedEffect(targetPage) {
+        if (pagerState.currentPage != targetPage) pagerState.animateScrollToPage(targetPage)
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        val visibleYear = today.year + (pagerState.currentPage - CENTER)
+        onVisibleChange(visibleYear)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    HorizontalPager(state = pagerState, modifier = modifier) { page ->
+        val year = today.year + (page - CENTER)
+        YearView(
+            year = year,
+            today = today,
+            eventsByDate = eventsByDate,
+            onMonthTap = onMonthTap,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun YearView(
+    year         : Int,
+    today        : LocalDate,
+    eventsByDate : Map<LocalDate, List<EventEntity>>,
+    onMonthTap   : (YearMonth) -> Unit,
+    modifier     : Modifier = Modifier
+) {
     val scrollState = rememberScrollState()
 
     Column(
@@ -1210,17 +1269,16 @@ private fun MiniMonthGrid(
                 for (col in 0..6) {
                     val idx    = gridRow * 7 + col
                     val dayNum = idx - padStart + 1
-                    if (dayNum < 1 || dayNum > total) {
+                    if (dayNum !in 1..total) {
                         // Empty cell — same size as a real cell so the grid stays uniform
                         Box(modifier = Modifier.weight(1f).aspectRatio(1f))
                     } else {
                         val date      = yearMonth.atDay(dayNum)
                         val isToday   = date == today
                         val evList    = eventsByDate[date]
-                        val hasEvents = evList != null && evList.isNotEmpty()
                         // Most common event color for the day
-                        val dominantEvColor = if (hasEvents) {
-                            evList!!.groupingBy { it.uiColorHex ?: "#6CB4F5" }
+                        val dominantEvColor = if (!evList.isNullOrEmpty()) {
+                            evList.groupingBy { it.uiColorHex ?: "#6CB4F5" }
                                 .eachCount()
                                 .maxByOrNull { it.value }
                                 ?.key
@@ -1237,8 +1295,8 @@ private fun MiniMonthGrid(
                             if (isToday || dominantEvColor != null) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize(if (isToday) 0.94f else 0.66f)
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .fillMaxSize(if (isToday) 0.97f else 0.72f)
+                                        .clip(RoundedCornerShape(3.dp))
                                         .background(
                                             if (isToday) CAL_ACCENT
                                             else dominantEvColor!!.copy(alpha = 0.30f)
@@ -1253,7 +1311,7 @@ private fun MiniMonthGrid(
                                 textAlign = TextAlign.Center,
                                 color    = if (isToday) Color.White else CAL_TEXT.copy(alpha = 0.85f),
                                 modifier = Modifier
-                                    .fillMaxWidth(0.76f)
+                                    .fillMaxWidth(0.80f)
                                     .offset(y = (-0.4).dp)
                             )
                         }
@@ -1377,7 +1435,7 @@ private fun DayCell(
     val circleAnim = remember { Animatable(26f) }
     LaunchedEffect(popTrigger) {
         if (isToday && popTrigger > 0) {
-            circleAnim.animateTo(34f, androidx.compose.animation.core.tween(35))
+            circleAnim.animateTo(34f, tween(35))
             circleAnim.animateTo(26f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh))
         }
     }
@@ -1454,6 +1512,13 @@ private fun WeekViewPager(
     val anchorWeekStart = remember(anchor) { anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)) }
     val initPage        = remember { CENTER + ChronoUnit.WEEKS.between(todayWeekStart, anchorWeekStart).toInt() }
     val pagerState      = rememberPagerState(initialPage = initPage) { Int.MAX_VALUE }
+    val targetPage by remember(anchorWeekStart) {
+        derivedStateOf { CENTER + ChronoUnit.WEEKS.between(todayWeekStart, anchorWeekStart).toInt() }
+    }
+
+    LaunchedEffect(targetPage) {
+        if (pagerState.currentPage != targetPage) pagerState.animateScrollToPage(targetPage)
+    }
 
     LaunchedEffect(pagerState.currentPage) {
         val weekStart = todayWeekStart.plusWeeks((pagerState.currentPage - CENTER).toLong())
@@ -1490,6 +1555,13 @@ private fun DayViewPager(
     val haptic     = LocalHapticFeedback.current
     val initPage   = remember { CENTER + ChronoUnit.DAYS.between(today, anchor).toInt() }
     val pagerState = rememberPagerState(initialPage = initPage) { Int.MAX_VALUE }
+    val targetPage by remember(anchor) {
+        derivedStateOf { CENTER + ChronoUnit.DAYS.between(today, anchor).toInt() }
+    }
+
+    LaunchedEffect(targetPage) {
+        if (pagerState.currentPage != targetPage) pagerState.animateScrollToPage(targetPage)
+    }
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collect { page ->
@@ -1626,7 +1698,7 @@ private fun TimelineHeaderDayCell(
     val circleAnim = remember { Animatable(28f) }
     LaunchedEffect(popTrigger) {
         if (isToday && popTrigger > 0) {
-            circleAnim.animateTo(36f, androidx.compose.animation.core.tween(35))
+            circleAnim.animateTo(36f, tween(35))
             circleAnim.animateTo(28f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh))
         }
     }
@@ -1839,11 +1911,15 @@ private fun FoldFlexBottomPanel(
     onViewChange    : (CalendarViewMode) -> Unit,
     onMenuClick     : () -> Unit,
     onSearchClick   : () -> Unit,
+    onSPenClick     : () -> Unit,
     onDevToolsClick : () -> Unit,
     modifier        : Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.background(CAL_CARD).navigationBarsPadding(),
+        modifier = modifier
+            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .background(CAL_CARD.copy(alpha = 0.98f))
+            .navigationBarsPadding(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         // ── View mode pills ──────────────────────────────────────────────────
@@ -1863,7 +1939,7 @@ private fun FoldFlexBottomPanel(
                 // Pills — centered
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(CAL_SURFACE)
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
@@ -1874,7 +1950,7 @@ private fun FoldFlexBottomPanel(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(17.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(if (active) CAL_ACCENT else Color.Transparent)
                                     .clickable { onViewChange(mode) }
                                     .padding(horizontal = 13.dp, vertical = 7.dp)
@@ -1901,11 +1977,10 @@ private fun FoldFlexBottomPanel(
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             listOf(
-                Icons.Default.Edit   to "S Pen"    to onMenuClick,  // placeholder — S Pen canvas
-                Icons.Default.Search to "Search"   to onSearchClick,
-                Icons.Default.Code   to "JSON Add" to onDevToolsClick
-            ).forEach { (iconLabel, action) ->
-                val (icon, label) = iconLabel
+                Triple(Icons.Default.Edit, "S Pen", onSPenClick),
+                Triple(Icons.Default.Search, "Search", onSearchClick),
+                Triple(Icons.Default.Code, "JSON Add", onDevToolsClick)
+            ).forEach { (icon, label, action) ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
