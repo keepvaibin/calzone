@@ -45,6 +45,7 @@ class CalzonePreferences @Inject constructor(
         val KEY_SHOW_WEATHER        = booleanPreferencesKey("show_weather")
         val KEY_CHRONOTYPE_HOURS    = stringPreferencesKey("chronotype_json")       // JSON float[24]
         val KEY_SHOW_CHRONOTYPE     = booleanPreferencesKey("show_chronotype")
+        val KEY_THEME_MODE          = stringPreferencesKey("theme_mode")             // "OLED", "DARK", "LIGHT"
     }
 
     // ── Reads ─────────────────────────────────────────────────────────────────
@@ -70,6 +71,7 @@ class CalzonePreferences @Inject constructor(
     val showWeather       : Flow<Boolean> = context.dataStore.data.map { it[KEY_SHOW_WEATHER]     ?: true }
     val chronotypeJson    : Flow<String>  = context.dataStore.data.map { it[KEY_CHRONOTYPE_HOURS] ?: defaultChronotypeJson() }
     val showChronotype    : Flow<Boolean> = context.dataStore.data.map { it[KEY_SHOW_CHRONOTYPE]  ?: false }
+    val themeMode         : Flow<String>  = context.dataStore.data.map { it[KEY_THEME_MODE]       ?: "OLED" }
 
     // ── Writes ────────────────────────────────────────────────────────────────
     suspend fun setDefaultView(v: String)           = context.dataStore.edit { it[KEY_DEFAULT_VIEW]        = v }
@@ -95,7 +97,7 @@ class CalzonePreferences @Inject constructor(
     suspend fun setShowWeather(v: Boolean)          = context.dataStore.edit { it[KEY_SHOW_WEATHER]        = v }
     suspend fun setChronotypeJson(v: String)        = context.dataStore.edit { it[KEY_CHRONOTYPE_HOURS]   = v }
     suspend fun setShowChronotype(v: Boolean)       = context.dataStore.edit { it[KEY_SHOW_CHRONOTYPE]    = v }
-
+    suspend fun setThemeMode(v: String)             = context.dataStore.edit { it[KEY_THEME_MODE]         = v }
     // ── Helpers ────────────────────────────────────────────────────────────────
     private fun defaultChronotypeJson(): String {
         // Default "morning person" preset: high energy 6-11am, dip 1-3pm, moderate evening

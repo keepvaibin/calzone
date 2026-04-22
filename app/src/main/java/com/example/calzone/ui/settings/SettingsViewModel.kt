@@ -62,6 +62,8 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     val showChronotype    = prefs.showChronotype
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val themeMode         = prefs.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setDefaultView(v: String)        = viewModelScope.launch { prefs.setDefaultView(v) }
     fun setFirstDayOfWeek(v: String)     = viewModelScope.launch { prefs.setFirstDayOfWeek(v) }
@@ -90,7 +92,7 @@ class SettingsViewModel @Inject constructor(
         prefs.setChronotypeJson(ChronotypePreferences.toJson(values))
     }
     fun setShowChronotype(v: Boolean)    = viewModelScope.launch { prefs.setShowChronotype(v) }
-
+    fun setThemeMode(v: String)          = viewModelScope.launch { prefs.setThemeMode(v) }
     // ── Weather force-sync ─────────────────────────────────────────────────────
     private val _weatherSyncStatus = MutableStateFlow<String?>(null)
     val weatherSyncStatus = _weatherSyncStatus.asStateFlow()

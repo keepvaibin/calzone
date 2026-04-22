@@ -35,7 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 import javax.inject.Inject
 
-enum class CalendarViewMode { YEAR, MONTH, WEEK, DAY, AGENDA, MULTI_DAY }
+enum class CalendarViewMode { YEAR, MONTH, WEEK, DAY, AGENDA }
 
 /** A single occurrence of an event — may be a real DB row or an RRULE expansion */
 data class ExpandedEventItem(val event: EventEntity, val instanceDate: LocalDate)
@@ -120,8 +120,8 @@ class CalzoneViewModel @Inject constructor(
      */
     val expandedEventsByDate: StateFlow<Map<LocalDate, List<ExpandedEventItem>>> =
         combine(events, selectedDate) { allEvents, center ->
-            val windowStart = center.minusMonths(6)
-            val windowEnd   = center.plusMonths(6)
+            val windowStart = center.minusMonths(18)
+            val windowEnd   = center.plusMonths(18)
             val map = mutableMapOf<LocalDate, MutableList<ExpandedEventItem>>()
 
             for (ewac in allEvents) {

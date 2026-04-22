@@ -18,10 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,7 +38,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,13 +63,13 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
-private val bmBg     = Color(0xFF1A1A1A)
-private val bmSurf   = Color(0xFF252525)
-private val bmDiv    = Color(0xFF2A2A2A)
-private val bmText   = Color(0xFFEEEEEE)
-private val bmDim    = Color(0xFF888888)
-private val bmAccent = Color(0xFF4285F4)
-private val bmBranch = Color(0xFF9C27B0)
+private var bmBg     by mutableStateOf(Color(0xFF1A1A1A))
+private var bmSurf   by mutableStateOf(Color(0xFF252525))
+private var bmDiv    by mutableStateOf(Color(0xFF2A2A2A))
+private var bmText   by mutableStateOf(Color(0xFFEEEEEE))
+private var bmDim    by mutableStateOf(Color(0xFF888888))
+private var bmAccent by mutableStateOf(Color(0xFF4285F4))
+private var bmBranch by mutableStateOf(Color(0xFF9C27B0))
 
 @HiltViewModel
 class BranchViewModel @Inject constructor(
@@ -99,12 +98,31 @@ class BranchViewModel @Inject constructor(
 @Composable
 fun BranchManagerSheet(
     onDismiss : () -> Unit,
+    themeMode : String = "OLED",
     viewModel : BranchViewModel = hiltViewModel()
 ) {
     val sheetState     = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val branches       by viewModel.branches.collectAsStateWithLifecycle()
     val activeBranchId by viewModel.activeBranchId.collectAsStateWithLifecycle()
     var showCreate     by remember { mutableStateOf(false) }
+
+    when (themeMode) {
+        "LIGHT" -> {
+            bmBg = Color(0xFFFAFAFA); bmSurf = Color(0xFFF2F2F7); bmDiv = Color(0xFFD1D1D6)
+            bmText = Color(0xFF1C1C1E); bmDim = Color(0xFF6C6C70); bmAccent = Color(0xFF4B9DFF)
+            bmBranch = Color(0xFF7B86FF)
+        }
+        "DARK" -> {
+            bmBg = Color(0xFF1C1C1E); bmSurf = Color(0xFF2C2C2E); bmDiv = Color(0xFF48484A)
+            bmText = Color(0xFFFFFFFF); bmDim = Color(0xFF8E8E93); bmAccent = Color(0xFF6CB4F5)
+            bmBranch = Color(0xFFA66CFF)
+        }
+        else -> {
+            bmBg = Color(0xFF1A1A1A); bmSurf = Color(0xFF252525); bmDiv = Color(0xFF2A2A2A)
+            bmText = Color(0xFFEEEEEE); bmDim = Color(0xFF888888); bmAccent = Color(0xFF6CB4F5)
+            bmBranch = Color(0xFF9C27B0)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest  = onDismiss,
@@ -217,7 +235,7 @@ private fun BranchRow(
         if (onMerge != null) {
             Spacer(Modifier.width(4.dp))
             Icon(
-                imageVector   = Icons.Default.MergeType,
+                imageVector   = Icons.AutoMirrored.Filled.MergeType,
                 contentDescription = "Merge",
                 tint          = Color(0xFF34A853),
                 modifier      = Modifier.size(20.dp).clickable { onMerge() }

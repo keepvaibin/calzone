@@ -86,6 +86,10 @@ interface CalzoneDao {
         insertAlerts(alerts)
     }
 
+    /** Batch upsert — used by batch calendar import */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEvents(events: List<EventEntity>)
+
     @Query("DELETE FROM events WHERE payloadId = :payloadId")
     suspend fun deleteEventCascade(payloadId: String)
 

@@ -1,9 +1,136 @@
+# Calzone — Android Calendar App
+
+**Calzone** is a Samsung One UI–inspired calendar app for Android, built with Jetpack Compose, Room, Hilt, and Material3. It targets Android 16 (SDK 36) and features full Samsung Fold/Flip adaptive layouts.
+
+---
+
+## Features
+
+### Calendar Views
+- **Month** — full grid with event dots, RRULE-expanded recurring events, today highlight with bounce animation
+- **Week** — zoomable timeline with now-line and event blocks
+- **Day** — scrollable hourly timeline, per-day navigation
+- **Agenda / Schedule** — Samsung One UI–style list view with time-left column, accent bar, sticky date headers, auto-scroll to today
+- **Year** — compact 12-month mini grid, tap to jump to month
+
+### View Navigation
+- Swipe left/right on Month/Week/Day pagers to navigate
+- M / W / D pills sit between the date header and weekday row for fast view switching
+- Tap today badge to jump to today with a quick bubble animation
+
+### Events
+- Create events via "Add on [date]" floating pill or double-tap on a day
+- Tap a day to open a **Day Preview Sheet** (list or timeline toggle):
+  - Timeline view auto-scrolls to the first event of the day
+  - All-day events shown in a top strip
+  - Now-line in red
+- Events support recurrence rules (RRULE), exceptions (EXDATE), locations, colour, icons, and timezone locking
+- Nearby Share can send a single event or a recurring series via Android's system share sheet, and incoming shares open a review sheet where title and reminder can be changed before import
+- Emoji sticker picker on event cards
+
+### Themes
+Settings → **APPEARANCE** → Theme selector:
+| Option | Description |
+|--------|-------------|
+| **Light** | White/grey background, dark text, deep blue accent |
+| **Dark** | iOS-style dark grey surfaces (`#1C1C1E`), Samsung blue accent |
+| **OLED Black** | True black (`#000000`) for AMOLED screens — default |
+
+All calendar composables react immediately to theme changes with no restart required.
+Dashboard, agenda, settings, branch manager, and import flows all switch theme in-place without a transition flash.
+
+### Batch Calendar Import
+Settings → **BATCH IMPORT** → Import calendar file
+
+Supports iCalendar (`.ics` / `.ical` / RFC 5545) files exported from:
+- Google Calendar (Settings → Export)
+- Apple Calendar (File → Export)
+- Outlook
+- Proton Calendar, Fastmail, Nextcloud, and any RFC 5545-compliant source
+
+**Parser handles:**
+- `DTSTART` / `DTEND` with DATE, DATE-TIME (UTC `Z`, local, and `TZID=` param)
+- `RRULE` recurrence rules preserved as-is
+- `EXDATE` exception dates
+- `SUMMARY`, `DESCRIPTION`, `LOCATION`, `UID`
+- Line folding (RFC 5545 §3.1)
+- All-day events (`VALUE=DATE`)
+
+**Import flow:** Pick file → Preview (event count + any warnings) → Confirm → Progress → Done
+
+### Developer Tools (`</>` icon)
+Inject structured JSON payloads directly into the database. See [JSON Payload Reference](#calzone-json-payload--complete-reference) below.
+
+### Samsung Fold/Flip support
+- Z Fold horizontal flex: calendar on left, event detail on right
+- Z Fold book mode: full calendar on left pane
+- Z Flip flex mode: compact calendar on upper panel, controls on lower panel
+- Cover screen calendar mode
+
+### Other
+- Side drawer with view shortcuts, timezone lock, advanced settings, Schedule Branches, Nearby Share, search, recycle bin, and developer tools
+- Recycle Bin for soft-deleted events
+- Schedule Branches for alternate timeline scenarios
+- S Pen canvas overlay annotations
+- Weather integration (requires location permission)
+- Auto-tag rules
+- Search across all events
+
+---
+
+## Build
+
+```bash
+./gradlew assembleDebug
+```
+
+Windows:
+
+```powershell
+.\gradlew.bat assembleDebug
+```
+
+Release APK:
+
+```bash
+./gradlew assembleRelease
+```
+
+Windows:
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+Artifacts:
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Release APK: `app/build/outputs/apk/release/app-release.apk`
+- If release signing is not configured, Gradle may emit `app-release-unsigned.apk` instead
+
+### GitHub Release flow
+1. Build the APK with `assembleRelease`.
+2. Push the commit you want to ship, and optionally create a version tag such as `v1.0.0`.
+3. Open GitHub → **Releases** → **Draft a new release**.
+4. Pick the tag, write release notes, and upload the APK from `app/build/outputs/apk/...` as a binary asset.
+5. Publish the release.
+
+- **Min SDK:** 36 (Android 16)  
+- **Target SDK:** 36  
+- **Kotlin:** 2.2.10  
+- **Compose BOM:** 2026.02.01  
+- **Room:** 2.7.1 (schema v3, `fallbackToDestructiveMigration`)  
+- **Hilt:** 2.59.2
+
+---
+
 # Calzone JSON Payload — Complete Reference
 
 The **Calzone JSON Payload** is the universal input format accepted by the
 Developer Tools sheet (`</>` in the top bar).  Paste any valid payload and tap
 **Inject** to create or overwrite an event in the local Room database, schedule
 all alerts, and refresh every calendar view immediately.
+
+This JSON format is only for the in-app Developer Tools injector. Batch import uses RFC 5545 iCalendar files (`.ics`, `.ical`), and event-to-event sharing uses Calzone's plain-text share payload through Android's system share sheet.
 
 ---
 

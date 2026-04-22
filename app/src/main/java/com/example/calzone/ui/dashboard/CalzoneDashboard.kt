@@ -2,6 +2,10 @@
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +57,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
@@ -78,9 +84,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,9 +125,13 @@ import com.example.calzone.ui.foldable.FlexModeLayout
 import com.example.calzone.ui.foldable.FoldTwoPaneLayout
 import com.example.calzone.ui.foldable.FoldingState
 import com.example.calzone.ui.foldable.rememberFoldingState
+import com.example.calzone.data.sync.EventSharePayload
+import com.example.calzone.ui.sync.IncomingSharedEventSheet
 import com.example.calzone.ui.viewmodel.CalendarViewMode
 import com.example.calzone.ui.viewmodel.CalzoneViewModel
+import com.example.calzone.ui.viewmodel.ExpandedEventItem
 import com.example.calzone.ui.viewmodel.UiState
+import com.example.calzone.ui.settings.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -133,18 +146,19 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// --- Design tokens ------------------------------------------------------------
+// --- Design tokens — mutableStateOf so CompositionLocal isn't needed ----------
+// Updated synchronously in CalzoneDashboard() based on the effective user theme.
 
-private val CAL_BG        = Color(0xFF000000)  // True AMOLED Black
-private val CAL_SURFACE   = Color(0xFF0D0D0D)  // Near-black surface
-private val CAL_CARD      = Color(0xFF1A1A1A)  // Card / elevated surface
-private val CAL_DRAWER_BG = Color(0xFF0D0D0D)  // Drawer background
-private val CAL_DIVIDER   = Color(0xFF2C2C2C)  // One UI subtle divider
-private val CAL_TEXT      = Color(0xFFFFFFFF)  // Pure white
-private val CAL_TEXT_DIM  = Color(0xFFAAAAAA)  // Secondary text
-private val CAL_ACCENT    = Color(0xFF6CB4F5)  // Samsung Blue
-private val CAL_TIME_LINE = Color(0xFFE74C3C)  // Real-time indicator
-private val CAL_SUN_RED   = Color(0xFFE74C3C)  // Sunday / holiday red
+private var CAL_BG        by mutableStateOf(Color(0xFF000000))  // True AMOLED Black
+private var CAL_SURFACE   by mutableStateOf(Color(0xFF0D0D0D))  // Near-black surface
+private var CAL_CARD      by mutableStateOf(Color(0xFF1A1A1A))  // Card / elevated surface
+private var CAL_DRAWER_BG by mutableStateOf(Color(0xFF0D0D0D))  // Drawer background
+private var CAL_DIVIDER   by mutableStateOf(Color(0xFF2C2C2C))  // One UI subtle divider
+private var CAL_TEXT      by mutableStateOf(Color(0xFFFFFFFF))  // Pure white
+private var CAL_TEXT_DIM  by mutableStateOf(Color(0xFFAAAAAA))  // Secondary text
+private var CAL_ACCENT    by mutableStateOf(Color(0xFF6CB4F5))  // Samsung Blue
+private var CAL_TIME_LINE by mutableStateOf(Color(0xFFE74C3C))  // Real-time indicator
+private var CAL_SUN_RED   by mutableStateOf(Color(0xFFE74C3C))  // Sunday / holiday red
 
 val EVENT_PALETTE = listOf(
     "#4285F4", "#EA4335", "#34A853", "#FBBC04",
@@ -176,27 +190,27 @@ internal fun buildEventsByDate(events: List<EventEntity>): Map<LocalDate, List<E
     return map
 }
 
-private fun eventStartTime(ev: EventEntity): LocalTime? = runCatching {
+internal fun eventStartTime(ev: EventEntity): LocalTime? = runCatching {
     OffsetDateTime.parse(ev.startTimeIso, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toLocalTime()
 }.getOrNull()
 
-private fun eventEndTime(ev: EventEntity): LocalTime? = runCatching {
+internal fun eventEndTime(ev: EventEntity): LocalTime? = runCatching {
     OffsetDateTime.parse(ev.endTimeIso, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toLocalTime()
 }.getOrNull()
 
-private fun topDp(ev: EventEntity, hh: Float): Float {
+internal fun topDp(ev: EventEntity, hh: Float): Float {
     val t = eventStartTime(ev) ?: return 0f
     return (t.hour + t.minute / 60f) * hh
 }
 
-private fun heightDp(ev: EventEntity, hh: Float): Float {
+internal fun heightDp(ev: EventEntity, hh: Float): Float {
     val s = eventStartTime(ev) ?: return hh
     val e = eventEndTime(ev) ?: return hh
     val mins = ((e.toSecondOfDay() - s.toSecondOfDay()) / 60f).coerceAtLeast(15f)
     return (mins / 60f * hh).coerceAtLeast(hh * 0.3f)
 }
 
-private fun hourLabel(h: Int, use24: Boolean) = when {
+internal fun hourLabel(h: Int, use24: Boolean) = when {
     use24   -> String.format("%02d:00", h)
     h == 0  -> "12 AM"
     h < 12  -> "$h AM"
@@ -206,11 +220,71 @@ private fun hourLabel(h: Int, use24: Boolean) = when {
 
 private val DAY_ABBREVS = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 
+/** Tracks today button taps so cells can animate their today circle. */
+private val LocalTodayPopTrigger = compositionLocalOf { 0 }
+
+/** Returns the most contextually useful date for "Add on MM DD" label. */
+private fun addOnDate(
+    viewMode      : CalendarViewMode,
+    displayedDate : LocalDate,
+    today         : LocalDate
+): LocalDate = when (viewMode) {
+    CalendarViewMode.MONTH -> {
+        val ym = YearMonth.of(displayedDate.year, displayedDate.month)
+        if (ym == YearMonth.from(today)) today else ym.atDay(1)
+    }
+    CalendarViewMode.WEEK -> {
+        val weekStart = displayedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+        val weekEnd   = weekStart.plusDays(6)
+        if (today in weekStart..weekEnd) today else weekStart
+    }
+    CalendarViewMode.DAY    -> displayedDate
+    CalendarViewMode.AGENDA -> displayedDate
+    CalendarViewMode.YEAR   -> today
+}
+
 // --- Root ---------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
+fun CalzoneDashboard(
+    incomingSharedText: String? = null,
+    onIncomingSharedHandled: () -> Unit = {},
+    viewModel: CalzoneViewModel = hiltViewModel()
+) {
+    val settingsVm: SettingsViewModel = hiltViewModel()
+    val persistedThemeMode by settingsVm.themeMode.collectAsStateWithLifecycle()
+    var themeModeOverride by remember { mutableStateOf<String?>(null) }
+    val themeMode = themeModeOverride ?: persistedThemeMode
+
+    LaunchedEffect(persistedThemeMode, themeModeOverride) {
+        if (persistedThemeMode != null && persistedThemeMode == themeModeOverride) {
+            themeModeOverride = null
+        }
+    }
+
+    if (themeMode == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        )
+        return
+    }
+
+    val tBg     = when (themeMode) { "LIGHT" -> Color(0xFFFAFAFA); "DARK" -> Color(0xFF1C1C1E); else -> Color(0xFF000000) }
+    val tSurf   = when (themeMode) { "LIGHT" -> Color(0xFFF2F2F7); "DARK" -> Color(0xFF2C2C2E); else -> Color(0xFF0D0D0D) }
+    val tCard   = when (themeMode) { "LIGHT" -> Color(0xFFE5E5EA); "DARK" -> Color(0xFF3A3A3C); else -> Color(0xFF1A1A1A) }
+    val tDrawer = when (themeMode) { "LIGHT" -> Color(0xFFF2F2F7); "DARK" -> Color(0xFF2C2C2E); else -> Color(0xFF0D0D0D) }
+    val tDiv    = when (themeMode) { "LIGHT" -> Color(0xFFD1D1D6); "DARK" -> Color(0xFF48484A); else -> Color(0xFF2C2C2C) }
+    val tText   = when (themeMode) { "LIGHT" -> Color(0xFF1C1C1E); else -> Color(0xFFFFFFFF) }
+    val tDim    = when (themeMode) { "LIGHT" -> Color(0xFF6C6C70); "DARK" -> Color(0xFF8E8E93); else -> Color(0xFFAAAAAA) }
+    val tAccent = when (themeMode) { "LIGHT" -> Color(0xFF4B9DFF); else -> Color(0xFF6CB4F5) }
+    val tLine   = when (themeMode) { "LIGHT" -> Color(0xFFD32F2F); "DARK" -> Color(0xFFE57373); else -> Color(0xFFE74C3C) }
+    CAL_BG = tBg; CAL_SURFACE = tSurf; CAL_CARD = tCard; CAL_DRAWER_BG = tDrawer
+    CAL_DIVIDER = tDiv; CAL_TEXT = tText; CAL_TEXT_DIM = tDim
+    CAL_ACCENT = tAccent; CAL_TIME_LINE = tLine; CAL_SUN_RED = tLine
+
     val viewMode      by viewModel.viewMode.collectAsStateWithLifecycle()
     val selectedDate  by viewModel.selectedDate.collectAsStateWithLifecycle()
     val eventsRaw     by viewModel.events.collectAsStateWithLifecycle()
@@ -224,8 +298,11 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
     val lockTimezone  by viewModel.lockTimezone.collectAsStateWithLifecycle()
 
     val events        = remember(eventsRaw) { eventsRaw.map { it.event } }
-    // -- KEY PERF: build once per events change; O(1) per-cell lookups --------
-    val eventsByDate  = remember(events) { buildEventsByDate(events) }
+    // -- Use RRULE-expanded events for correct recurring event display --------
+    val expandedByDate by viewModel.expandedEventsByDate.collectAsStateWithLifecycle()
+    val eventsByDate   = remember(expandedByDate) {
+        expandedByDate.mapValues { (_, items) -> items.map { it.event } }
+    }
 
     val today   = remember { LocalDate.now() }
     val haptic  = LocalHapticFeedback.current
@@ -243,7 +320,17 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
     var showP2pSync    by remember { mutableStateOf(false) }
     var showSPenCanvas by remember { mutableStateOf(false) }
     var dayPreviewDate by remember { mutableStateOf<LocalDate?>(null) }
+    var pendingSharedText by remember { mutableStateOf<String?>(incomingSharedText) }
+
+    LaunchedEffect(incomingSharedText) {
+        if (!incomingSharedText.isNullOrBlank()) pendingSharedText = incomingSharedText
+    }
+
+    val incomingSharedEvent = remember(pendingSharedText) {
+        EventSharePayload.fromShareText(pendingSharedText)
+    }
     var displayedDate  by remember { mutableStateOf(selectedDate) }
+    var todayBounce    by remember { mutableIntStateOf(0) }
 
     // -- Samsung Fold / Flip adaptive state ------------------------------------
     val foldState by rememberFoldingState()
@@ -266,7 +353,6 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
             CalzoneDrawer(
                 today           = today,
                 viewMode        = viewMode,
-                use24h          = use24h,
                 lockTimezone    = lockTimezone,
                 deletedCount    = deletedEvents.size,
                 onViewChange    = { mode ->
@@ -277,9 +363,9 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                     viewModel.selectedDate.value = today
                     displayedDate = today
                     viewModel.viewMode.value = CalendarViewMode.MONTH
+                    todayBounce++
                     scope.launch { drawerState.close() }
                 },
-                onToggle24h     = { viewModel.toggleUse24HourTime() },
                 onToggleLockTz  = { viewModel.toggleLockTimezone() },
                 onSearchClick    = { showSearch = true; scope.launch { drawerState.close() } },
                 onTrashClick     = { showTrash = true; scope.launch { drawerState.close() } },
@@ -308,6 +394,7 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                             viewModel.selectedDate.value = today
                             displayedDate = today
                             viewModel.viewMode.value = CalendarViewMode.MONTH
+                            todayBounce++
                         },
                         onSearchClick   = { showSearch = true },
                         onSettingsClick = { showSettings = true },
@@ -320,6 +407,43 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                 @Composable
                 fun CalendarGrid(modifier: Modifier = Modifier) {
                     Column(modifier = modifier) {
+                        // M/W/D pills — left-aligned, between title and day-of-week header
+                        if (viewMode != CalendarViewMode.AGENDA && viewMode != CalendarViewMode.YEAR) {
+                            Row(modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(CAL_SURFACE)
+                                        .padding(2.dp)
+                                ) {
+                                    listOf(
+                                        CalendarViewMode.MONTH to "Month",
+                                        CalendarViewMode.WEEK  to "Week",
+                                        CalendarViewMode.DAY   to "Day"
+                                    ).forEach { (mode, label) ->
+                                        val active = mode == viewMode
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(if (active) CAL_ACCENT else Color.Transparent)
+                                                .clickable(
+                                                    indication = null,
+                                                    interactionSource = remember { MutableInteractionSource() }
+                                                ) { viewModel.viewMode.value = mode }
+                                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text       = label,
+                                                fontSize   = 12.sp,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                                color      = if (active) Color.White else CAL_TEXT_DIM
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (viewMode == CalendarViewMode.MONTH) DayOfWeekHeader()
                         AnimatedContent(
                             targetState    = viewMode,
@@ -343,11 +467,16 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                                     today           = today,
                                     selectedDate    = selectedDate,
                                     eventsByDate    = eventsByDate,
-                                    onDayTap        = { date -> dayPreviewDate = date },
+                                    onDayTap        = { date ->
+                                        viewModel.selectedDate.value = date
+                                        dayPreviewDate = date
+                                    },
+                                    onDayDoubleTap  = { date ->
+                                        viewModel.selectedDate.value = date
+                                        showCreate = true
+                                    },
                                     onVisibleChange = { ym ->
-                                        val d = ym.atDay(1)
-                                        viewModel.selectedDate.value = d
-                                        displayedDate = d
+                                        displayedDate = ym.atDay(1)
                                     },
                                     modifier        = Modifier.fillMaxSize()
                                 )
@@ -378,22 +507,12 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                                     modifier      = Modifier.fillMaxSize()
                                 )
                                 CalendarViewMode.AGENDA -> AgendaView(
-                                    events      = events,
-                                    today       = today,
-                                    onEventTap  = { viewModel.selectedEvent.value = it },
-                                    modifier    = Modifier.fillMaxSize()
-                                )
-                                CalendarViewMode.MULTI_DAY -> DayViewPager(
-                                    today         = today,
-                                    anchor        = selectedDate,
-                                    eventsByDate  = eventsByDate,
-                                    use24h        = use24h,
-                                    onDateChanged = {
-                                        viewModel.selectedDate.value = it
-                                        displayedDate = it
-                                    },
-                                    onEventTap    = { viewModel.selectedEvent.value = it },
-                                    modifier      = Modifier.fillMaxSize()
+                                    events              = expandedByDate,
+                                    today               = today,
+                                    themeMode           = themeMode,
+                                    onEventTap          = { viewModel.selectedEvent.value = it },
+                                    onVisibleDateChange = { displayedDate = it },
+                                    modifier            = Modifier.fillMaxSize()
                                 )
                             }
                         }
@@ -442,14 +561,13 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                         bottomContent = {
                             FoldFlexBottomPanel(
                                 today         = today,
-                                selectedDate  = selectedDate,
-                                events        = eventsByDate[selectedDate] ?: emptyList(),
-                                use24h        = use24h,
+                                displayedDate = displayedDate,
                                 viewMode      = viewMode,
-                                onEventTap    = { viewModel.selectedEvent.value = it },
                                 onCreateEvent = { showCreate = true },
                                 onViewChange  = { viewModel.viewMode.value = it },
                                 onMenuClick   = { scope.launch { drawerState.open() } },
+                                onSearchClick = { showSearch = true },
+                                onDevToolsClick = { showDevTools = true },
                                 modifier      = Modifier.fillMaxSize()
                             )
                         }
@@ -476,7 +594,13 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                     )
 
                     // -- Normal single-pane (phone / Flip fully open) ----------
-                    else -> CalendarGrid(Modifier.fillMaxSize().padding(pad))
+                    else -> CompositionLocalProvider(LocalTodayPopTrigger provides todayBounce) {
+                        // Add bottom padding so the grid doesn't go behind the floating "Add on" pill
+                        CalendarGrid(
+                            Modifier.fillMaxSize().padding(pad)
+                                .padding(bottom = if (viewMode != CalendarViewMode.AGENDA && viewMode != CalendarViewMode.YEAR) 78.dp else 0.dp)
+                        )
+                    }
                 }
             }
 
@@ -485,7 +609,7 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 24.dp)
+                    .padding(bottom = 10.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -499,7 +623,7 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text       = "Add on ${DateTimeFormatter.ofPattern("MMM d").format(selectedDate)}",
+                            text       = "Add on ${DateTimeFormatter.ofPattern("MMM d").format(addOnDate(viewMode, displayedDate, today))}",
                             color      = CAL_TEXT,
                             fontSize   = 14.sp,
                             fontWeight = FontWeight.Medium
@@ -529,7 +653,6 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
     // -- Sheets / overlays ------------------------------------------------------
 
     dayPreviewDate?.let { previewDate ->
-        // Pre-filter for the preview date so DayPreviewSheet doesn't re-scan full list
         val previewEvents = eventsByDate[previewDate] ?: emptyList()
         DayPreviewSheet(
             date       = previewDate,
@@ -539,6 +662,11 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
                 viewModel.selectedDate.value = date
                 displayedDate = date
                 viewModel.viewMode.value = CalendarViewMode.DAY
+            },
+            onAddClick = {
+                viewModel.selectedDate.value = previewDate
+                dayPreviewDate = null
+                showCreate = true
             },
             onEventTap = { viewModel.selectedEvent.value = it }
         )
@@ -596,19 +724,51 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
 
     if (showSettings) {
         com.example.calzone.ui.settings.SettingsScreen(
-            onBack = { showSettings = false }
+            onBack = { showSettings = false },
+            themeMode = themeMode,
+            onThemeModeChange = {
+                themeModeOverride = it
+                settingsVm.setThemeMode(it)
+            }
         )
     }
 
     if (showBranches) {
         com.example.calzone.ui.branch.BranchManagerSheet(
-            onDismiss = { showBranches = false }
+            onDismiss = { showBranches = false },
+            themeMode = themeMode
         )
     }
 
     if (showP2pSync) {
         com.example.calzone.ui.sync.P2pSyncSheet(
-            onDismiss = { showP2pSync = false }
+            onDismiss = { showP2pSync = false },
+            themeMode = themeMode
+        )
+    }
+
+    incomingSharedEvent?.let { payload ->
+        IncomingSharedEventSheet(
+            payload = payload,
+            themeMode = themeMode,
+            onImport = { title, reminderMinutes ->
+                viewModel.createLocalEvent(
+                    title = title,
+                    description = payload.description,
+                    colorHex = payload.uiColorHex,
+                    startMillis = payload.startMillis,
+                    endMillis = payload.endMillis,
+                    isAllDay = payload.isAllDay,
+                    reminderOffsetMinutes = reminderMinutes,
+                    recurrenceRule = payload.recurrenceRule
+                )
+                pendingSharedText = null
+                onIncomingSharedHandled()
+            },
+            onDismiss = {
+                pendingSharedText = null
+                onIncomingSharedHandled()
+            }
         )
     }
 }
@@ -619,12 +779,10 @@ fun CalzoneDashboard(viewModel: CalzoneViewModel = hiltViewModel()) {
 private fun CalzoneDrawer(
     today           : LocalDate,
     viewMode        : CalendarViewMode,
-    use24h          : Boolean,
     lockTimezone    : Boolean,
     deletedCount    : Int,
     onViewChange    : (CalendarViewMode) -> Unit,
     onTodayClick    : () -> Unit,
-    onToggle24h     : () -> Unit,
     onToggleLockTz  : () -> Unit,
     onSearchClick   : () -> Unit,
     onTrashClick    : () -> Unit,
@@ -742,19 +900,6 @@ private fun CalzoneDrawer(
             DrawerSectionLabel("SETTINGS")
 
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { onToggle24h() }
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(Icons.Default.Settings, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("24-hour format", fontSize = 14.sp, color = CAL_TEXT)
-                    Text(if (use24h) "On" else "Off", fontSize = 11.sp, color = CAL_TEXT_DIM)
-                }
-                ToggleChip(on = use24h)
-            }
-            Row(
                 modifier = Modifier.fillMaxWidth().clickable { onToggleLockTz() }
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment     = Alignment.CenterVertically,
@@ -770,6 +915,13 @@ private fun CalzoneDrawer(
                 }
                 ToggleChip(on = lockTimezone)
             }
+            NavigationDrawerItem(
+                label    = { Text("Advanced Settings", fontSize = 14.sp) },
+                icon     = { Icon(Icons.Default.Settings, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
+                selected = false,
+                onClick  = onSettingsClick,
+                colors   = drawerItemColors()
+            )
 
             HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
 
@@ -792,17 +944,10 @@ private fun CalzoneDrawer(
                 colors   = drawerItemColors()
             )
             NavigationDrawerItem(
-                label    = { Text("Developer Tools", fontSize = 13.sp, color = CAL_TEXT_DIM) },
-                icon     = { Icon(Icons.AutoMirrored.Filled.Send, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(18.dp)) },
+                label    = { Text("JSON Calendar Addition", fontSize = 13.sp, color = CAL_TEXT_DIM) },
+                icon     = { Icon(Icons.Default.Code, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(18.dp)) },
                 selected = false,
                 onClick  = onDevToolsClick,
-                colors   = drawerItemColors()
-            )
-            NavigationDrawerItem(
-                label    = { Text("Settings", fontSize = 14.sp) },
-                icon     = { Icon(Icons.Default.Settings, null, tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp)) },
-                selected = false,
-                onClick  = onSettingsClick,
                 colors   = drawerItemColors()
             )
             NavigationDrawerItem(
@@ -848,7 +993,7 @@ private fun CalzoneDrawer(
 @Composable private fun drawerItemColors() = NavigationDrawerItemDefaults.colors(
     selectedContainerColor   = CAL_ACCENT.copy(alpha = 0.18f),
     unselectedContainerColor = Color.Transparent,
-    selectedTextColor        = Color.White,
+    selectedTextColor        = CAL_TEXT,
     unselectedTextColor      = CAL_TEXT,
     selectedIconColor        = CAL_ACCENT,
     unselectedIconColor      = CAL_TEXT_DIM
@@ -871,7 +1016,7 @@ private fun CalendarTopBar(
 ) {
     // Compute view-aware title � Samsung One UI 6.0 shows large bold date context
     val titleText = when (viewMode) {
-        CalendarViewMode.YEAR      -> DateTimeFormatter.ofPattern("yyyy").format(displayedDate)
+        CalendarViewMode.YEAR      -> DateTimeFormatter.ofPattern("MMMM d, yyyy").format(displayedDate)
         CalendarViewMode.DAY       -> DateTimeFormatter.ofPattern("MMMM d, yyyy").format(displayedDate)
         else                       -> DateTimeFormatter.ofPattern("MMMM yyyy").format(displayedDate)
     }
@@ -914,10 +1059,23 @@ private fun CalendarTopBar(
             ) {
                 Icon(Icons.Default.Search, "Search", tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp))
             }
-            // Today date badge — mini calendar card, tappable to jump to today
+            // Dev Tools — code bracket icon, same size as other icons
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onTodayClick)
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onDevToolsClick)
+            ) {
+                Icon(Icons.Default.Code, "Dev Tools", tint = CAL_TEXT_DIM, modifier = Modifier.size(20.dp))
+            }
+            // Today date badge — static, no ripple, no animation
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        indication        = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) { onTodayClick() }
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -949,63 +1107,7 @@ private fun CalendarTopBar(
                 }
             }
         }
-        // ── View-mode pill sub-row + quick-access icons ────────────────────────
-        Row(
-            modifier          = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // View mode pills
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(CAL_SURFACE)
-                    .padding(3.dp)
-            ) {
-                listOf(CalendarViewMode.MONTH, CalendarViewMode.WEEK, CalendarViewMode.DAY).forEach { mode ->
-                    val active = mode == viewMode
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(if (active) CAL_ACCENT else Color.Transparent)
-                            .clickable { onViewChange(mode) }
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text       = mode.name[0] + mode.name.drop(1).lowercase(),
-                            fontSize   = 12.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color      = if (active) Color.White else CAL_TEXT_DIM
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            // Settings — moved here from crowded icon row
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onSettingsClick)
-            ) {
-                Icon(Icons.Default.Settings, "Settings", tint = CAL_TEXT_DIM, modifier = Modifier.size(17.dp))
-            }
-            // Dev Tools shortcut — "</>" gives quick access to JSON injection
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .padding(start = 2.dp)
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onDevToolsClick)
-            ) {
-                Text(
-                    text       = "</>",
-                    fontSize   = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color      = CAL_TEXT_DIM.copy(alpha = 0.55f)
-                )
-            }
-        }
-        HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp)
+        // ── View-mode pills removed from here (now in CalendarGrid) ──────────────
     }
 }
 
@@ -1045,13 +1147,6 @@ private fun YearView(
         modifier = modifier.verticalScroll(scrollState).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text       = year.toString(),
-            fontSize   = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color      = CAL_TEXT,
-            modifier   = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
         for (row in 0..3) {
             Row(
                 modifier              = Modifier.fillMaxWidth(),
@@ -1085,7 +1180,8 @@ private fun MiniMonthGrid(
     val first          = yearMonth.atDay(1)
     val padStart       = first.dayOfWeek.value % 7
     val total          = yearMonth.lengthOfMonth()
-    val rows           = ((padStart + total) + 6) / 7
+    // Always render 6 rows so every card has identical height regardless of month length.
+    val rows           = 6
 
     Column(
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(CAL_SURFACE)
@@ -1115,36 +1211,51 @@ private fun MiniMonthGrid(
                     val idx    = gridRow * 7 + col
                     val dayNum = idx - padStart + 1
                     if (dayNum < 1 || dayNum > total) {
+                        // Empty cell — same size as a real cell so the grid stays uniform
                         Box(modifier = Modifier.weight(1f).aspectRatio(1f))
                     } else {
-                        val date    = yearMonth.atDay(dayNum)
-                        val isToday = date == today
-                        // O(1) lookup � no list filtering
-                        val evList  = eventsByDate[date]
+                        val date      = yearMonth.atDay(dayNum)
+                        val isToday   = date == today
+                        val evList    = eventsByDate[date]
                         val hasEvents = evList != null && evList.isNotEmpty()
-                        val evColor   = evList?.firstOrNull()?.uiColorHex
+                        // Most common event color for the day
+                        val dominantEvColor = if (hasEvents) {
+                            evList!!.groupingBy { it.uiColorHex ?: "#6CB4F5" }
+                                .eachCount()
+                                .maxByOrNull { it.value }
+                                ?.key
+                                ?.let { parseEventColor(it) }
+                                ?: CAL_ACCENT
+                        } else null
+                        // Outer cell keeps layout square; background and text are centered independently.
+                        // The fixed-width text box plus slight upward offset compensates for numeral baseline,
+                        // which was making the highlight look visually off-center even when the Box math was correct.
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.weight(1f).aspectRatio(1f)
-                                .clip(CircleShape)
-                                .background(if (isToday) CAL_ACCENT else Color.Transparent)
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text     = dayNum.toString(),
-                                    fontSize = 7.sp,
-                                    color    = if (isToday) Color.White else CAL_TEXT.copy(alpha = 0.85f)
+                            if (isToday || dominantEvColor != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize(if (isToday) 0.94f else 0.66f)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(
+                                            if (isToday) CAL_ACCENT
+                                            else dominantEvColor!!.copy(alpha = 0.30f)
+                                        )
                                 )
-                                if (hasEvents && !isToday) {
-                                    Box(
-                                        modifier = Modifier.size(3.dp).clip(CircleShape)
-                                            .background(evColor?.let { parseEventColor(it) } ?: CAL_ACCENT)
-                                    )
-                                }
                             }
+                            Text(
+                                text     = dayNum.toString(),
+                                fontSize = 7.sp,
+                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                lineHeight = 7.sp,
+                                textAlign = TextAlign.Center,
+                                color    = if (isToday) Color.White else CAL_TEXT.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .fillMaxWidth(0.76f)
+                                    .offset(y = (-0.4).dp)
+                            )
                         }
                     }
                 }
@@ -1161,6 +1272,7 @@ private fun MonthViewPager(
     selectedDate    : LocalDate,
     eventsByDate    : Map<LocalDate, List<EventEntity>>,
     onDayTap        : (LocalDate) -> Unit,
+    onDayDoubleTap  : (LocalDate) -> Unit = {},
     onVisibleChange : (YearMonth) -> Unit,
     modifier        : Modifier = Modifier
 ) {
@@ -1186,16 +1298,17 @@ private fun MonthViewPager(
 
     HorizontalPager(state = pagerState, modifier = modifier) { page ->
         val ym = YearMonth.now().plusMonths((page - CENTER).toLong())
-        MonthGrid(yearMonth = ym, today = today, eventsByDate = eventsByDate, onDayTap = onDayTap)
+        MonthGrid(yearMonth = ym, today = today, eventsByDate = eventsByDate, onDayTap = onDayTap, onDayDoubleTap = onDayDoubleTap)
     }
 }
 
 @Composable
 private fun MonthGrid(
-    yearMonth    : YearMonth,
-    today        : LocalDate,
-    eventsByDate : Map<LocalDate, List<EventEntity>>,
-    onDayTap     : (LocalDate) -> Unit
+    yearMonth      : YearMonth,
+    today          : LocalDate,
+    eventsByDate   : Map<LocalDate, List<EventEntity>>,
+    onDayTap       : (LocalDate) -> Unit,
+    onDayDoubleTap : (LocalDate) -> Unit = {}
 ) {
     val first      = yearMonth.atDay(1)
     val padStart   = first.dayOfWeek.value % 7
@@ -1223,12 +1336,13 @@ private fun MonthGrid(
                             // O(1) lookup � no filtering
                             val dayEvents = eventsByDate[date] ?: emptyList()
                             DayCell(
-                                date      = date,
-                                isToday   = date == today,
-                                isSun     = col == 0,
-                                dayEvents = dayEvents,
-                                onClick   = { onDayTap(date) },
-                                modifier  = Modifier.weight(1f)
+                                date        = date,
+                                isToday     = date == today,
+                                isSun       = col == 0,
+                                dayEvents   = dayEvents,
+                                onClick     = { onDayTap(date) },
+                                onDoubleTap = { onDayDoubleTap(date) },
+                                modifier    = Modifier.weight(1f)
                             )
                         }
                     }
@@ -1251,21 +1365,38 @@ private fun OutMonthDayCell(dayNum: Int, modifier: Modifier) {
 
 @Composable
 private fun DayCell(
-    date      : LocalDate,
-    isToday   : Boolean,
-    isSun     : Boolean,
-    dayEvents : List<EventEntity>,   // already filtered � no work done here
-    onClick   : () -> Unit,
-    modifier  : Modifier = Modifier
+    date        : LocalDate,
+    isToday     : Boolean,
+    isSun       : Boolean,
+    dayEvents   : List<EventEntity>,
+    onClick     : () -> Unit,
+    onDoubleTap : () -> Unit = {},
+    modifier    : Modifier = Modifier
 ) {
+    val popTrigger = LocalTodayPopTrigger.current
+    val circleAnim = remember { Animatable(26f) }
+    LaunchedEffect(popTrigger) {
+        if (isToday && popTrigger > 0) {
+            circleAnim.animateTo(34f, androidx.compose.animation.core.tween(35))
+            circleAnim.animateTo(26f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh))
+        }
+    }
+    val circleSize = circleAnim.value
+
     Column(
-        modifier            = modifier.clickable(onClick = onClick)
-                                      .padding(horizontal = 2.dp, vertical = 3.dp),
+        modifier            = modifier
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onTap       = { onClick() },
+                                        onDoubleTap = { onDoubleTap() }
+                                    )
+                                }
+                                .padding(horizontal = 2.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(26.dp).clip(CircleShape)
+            modifier = Modifier.size(circleSize.dp).clip(CircleShape)
                                .background(if (isToday) CAL_ACCENT else Color.Transparent)
         ) {
             Text(
@@ -1280,16 +1411,27 @@ private fun DayCell(
             )
         }
         Spacer(modifier = Modifier.height(2.dp))
-        dayEvents.take(3).forEach { ev ->
+        dayEvents.take(2).forEach { ev ->
             Box(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
-                    .height(3.dp).clip(RoundedCornerShape(2.dp))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(2.dp))
                     .background(parseEventColor(ev.uiColorHex))
-            )
+            ) {
+                Text(
+                    text     = ev.title,
+                    fontSize = 8.sp,
+                    color    = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                )
+            }
             Spacer(modifier = Modifier.height(1.dp))
         }
-        if (dayEvents.size > 3) {
-            Text("+${dayEvents.size - 3}", fontSize = 8.sp, color = CAL_TEXT_DIM)
+        if (dayEvents.size > 2) {
+            Text("+${dayEvents.size - 2}", fontSize = 8.sp, color = CAL_TEXT_DIM)
         }
     }
 }
@@ -1462,30 +1604,54 @@ private fun TimelineHeader(
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Spacer(modifier = Modifier.width(52.dp))
         days.forEach { day ->
-            val isToday = day == today
-            Column(
-                modifier            = Modifier.weight(1f).clickable { onDayTap(day) },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text     = day.dayOfWeek.getDisplayName(JTimeTextStyle.SHORT, Locale.getDefault())
-                               .uppercase().take(3),
-                    fontSize = 10.sp,
-                    color    = if (day.dayOfWeek == DayOfWeek.SUNDAY) CAL_SUN_RED else CAL_TEXT_DIM
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(28.dp).clip(CircleShape)
-                               .background(if (isToday) CAL_ACCENT else Color.Transparent)
-                ) {
-                    Text(
-                        text       = day.dayOfMonth.toString(),
-                        fontSize   = 14.sp,
-                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                        color      = if (isToday) Color.White else CAL_TEXT
-                    )
-                }
-            }
+            TimelineHeaderDayCell(
+                day      = day,
+                today    = today,
+                onDayTap = onDayTap,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimelineHeaderDayCell(
+    day      : LocalDate,
+    today    : LocalDate,
+    onDayTap : (LocalDate) -> Unit,
+    modifier : Modifier = Modifier
+) {
+    val isToday    = day == today
+    val popTrigger = LocalTodayPopTrigger.current
+    val circleAnim = remember { Animatable(28f) }
+    LaunchedEffect(popTrigger) {
+        if (isToday && popTrigger > 0) {
+            circleAnim.animateTo(36f, androidx.compose.animation.core.tween(35))
+            circleAnim.animateTo(28f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh))
+        }
+    }
+    val circleSize = circleAnim.value
+    Column(
+        modifier            = modifier.clickable { onDayTap(day) },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text     = day.dayOfWeek.getDisplayName(JTimeTextStyle.SHORT, Locale.getDefault())
+                       .uppercase().take(3),
+            fontSize = 10.sp,
+            color    = if (day.dayOfWeek == DayOfWeek.SUNDAY) CAL_SUN_RED else CAL_TEXT_DIM
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(circleSize.dp).clip(CircleShape)
+                       .background(if (isToday) CAL_ACCENT else Color.Transparent)
+        ) {
+            Text(
+                text       = day.dayOfMonth.toString(),
+                fontSize   = 14.sp,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                color      = if (isToday) Color.White else CAL_TEXT
+            )
         }
     }
 }
@@ -1666,132 +1832,123 @@ private fun FoldDetailPanel(
 
 @Composable
 private fun FoldFlexBottomPanel(
-    today         : LocalDate,
-    selectedDate  : LocalDate,
-    events        : List<EventEntity>,
-    use24h        : Boolean,
-    viewMode      : CalendarViewMode,
-    onEventTap    : (EventEntity) -> Unit,
-    onCreateEvent : () -> Unit,
-    onViewChange  : (CalendarViewMode) -> Unit,
-    onMenuClick   : () -> Unit,
-    modifier      : Modifier = Modifier
+    today           : LocalDate,
+    displayedDate   : LocalDate,
+    viewMode        : CalendarViewMode,
+    onCreateEvent   : () -> Unit,
+    onViewChange    : (CalendarViewMode) -> Unit,
+    onMenuClick     : () -> Unit,
+    onSearchClick   : () -> Unit,
+    onDevToolsClick : () -> Unit,
+    modifier        : Modifier = Modifier
 ) {
-    val timeFmt = remember(use24h) { DateTimeFormatter.ofPattern(if (use24h) "HH:mm" else "h:mm a") }
-    val sorted  = remember(events) {
-        events.sortedBy { ev ->
-            runCatching {
-                OffsetDateTime.parse(ev.startTimeIso, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toEpochSecond()
-            }.getOrDefault(Long.MAX_VALUE)
-        }.take(5)
-    }
-    val dateHeaderFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d") }
-    Column(modifier = modifier.background(CAL_CARD).navigationBarsPadding()) {
-        // ── Control bar: hamburger + date + view mode pills ──────────────────
-        Row(
-            modifier          = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Hamburger — reachable on the bottom half of the Flip
-            IconButton(onClick = onMenuClick, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Menu, "Menu", tint = CAL_TEXT, modifier = Modifier.size(22.dp))
+    Column(
+        modifier = modifier.background(CAL_CARD).navigationBarsPadding(),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // ── View mode pills ──────────────────────────────────────────────────
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Hamburger
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onMenuClick)
+                ) {
+                    Icon(Icons.Default.Menu, "Menu", tint = CAL_TEXT, modifier = Modifier.size(22.dp))
+                }
+                // Pills — centered
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(CAL_SURFACE)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    listOf(CalendarViewMode.MONTH, CalendarViewMode.WEEK, CalendarViewMode.DAY, CalendarViewMode.AGENDA)
+                        .forEach { mode ->
+                            val active = viewMode == mode
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(if (active) CAL_ACCENT else Color.Transparent)
+                                    .clickable { onViewChange(mode) }
+                                    .padding(horizontal = 13.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text       = mode.name[0] + mode.name.drop(1).lowercase(),
+                                    fontSize   = 12.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color      = if (active) Color.White else CAL_TEXT_DIM
+                                )
+                            }
+                        }
+                }
+                // Spacer to balance hamburger
+                Spacer(Modifier.size(40.dp))
             }
-            // Compact selected-date label
-            Text(
-                text       = selectedDate.format(dateHeaderFmt),
-                color      = CAL_TEXT_DIM,
-                fontSize   = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier   = Modifier.weight(1f)
-            )
-            // View mode pills
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    CalendarViewMode.MONTH,
-                    CalendarViewMode.WEEK,
-                    CalendarViewMode.DAY,
-                    CalendarViewMode.AGENDA
-                ).forEach { mode ->
-                    val active = viewMode == mode
+            HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(top = 14.dp))
+        }
+
+        // ── Action icons ─────────────────────────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            listOf(
+                Icons.Default.Edit   to "S Pen"    to onMenuClick,  // placeholder — S Pen canvas
+                Icons.Default.Search to "Search"   to onSearchClick,
+                Icons.Default.Code   to "JSON Add" to onDevToolsClick
+            ).forEach { (iconLabel, action) ->
+                val (icon, label) = iconLabel
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier         = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (active) CAL_ACCENT else CAL_SURFACE)
-                            .clickable { onViewChange(mode) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.size(52.dp).clip(CircleShape).background(CAL_SURFACE).clickable { action() }
                     ) {
-                        Text(
-                            text       = mode.name[0] + mode.name.drop(1).lowercase(),
-                            fontSize   = 11.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color      = if (active) Color.White else CAL_TEXT_DIM
-                        )
+                        Icon(icon, label, tint = CAL_TEXT_DIM, modifier = Modifier.size(22.dp))
                     }
+                    Text(label, color = CAL_TEXT_DIM, fontSize = 10.sp)
                 }
             }
         }
-        HorizontalDivider(color = CAL_DIVIDER, thickness = 0.5.dp)
-        if (sorted.isEmpty()) {
-            Box(
-                modifier         = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("No events today", color = CAL_TEXT_DIM, fontSize = 13.sp)
-            }
-        } else {
-            Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                sorted.forEach { ev ->
-                    val startTime = runCatching {
-                        OffsetDateTime.parse(ev.startTimeIso, DateTimeFormatter.ISO_OFFSET_DATE_TIME).format(timeFmt)
-                    }.getOrDefault("")
-                    Row(
-                        modifier              = Modifier.fillMaxWidth().clickable { onEventTap(ev) }
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment     = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(8.dp).clip(CircleShape)
-                                               .background(parseEventColor(ev.uiColorHex))
-                        )
-                        Text(
-                            ev.title,
-                            color    = CAL_TEXT,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (startTime.isNotEmpty()) {
-                            Text(startTime, color = CAL_TEXT_DIM, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        }
+
+        // ── Add on [date] pill ───────────────────────────────────────────────
         Box(
             contentAlignment = Alignment.Center,
-            modifier         = Modifier.fillMaxWidth()
-                                       .padding(horizontal = 16.dp, vertical = 10.dp)
-                                       .clip(RoundedCornerShape(50.dp))
-                                       .background(CAL_SURFACE)
-                                       .clickable { onCreateEvent() }
-                                       .padding(vertical = 10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(CAL_ACCENT)
+                    .clickable { onCreateEvent() }
+                    .padding(horizontal = 32.dp, vertical = 14.dp),
                 verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Default.Add, null, tint = CAL_ACCENT, modifier = Modifier.size(14.dp))
-                Text("Add event", color = CAL_TEXT, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text       = "Add on ${DateTimeFormatter.ofPattern("MMM d").format(addOnDate(viewMode, displayedDate, today))}",
+                    color      = Color.White,
+                    fontSize   = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(Icons.Default.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
-
-// --- Developer Tools sheet ----------------------------------------------------
+// --- JSON Calendar Addition sheet -------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1819,7 +1976,7 @@ private fun DevToolsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Developer Tools // JSON Injection",
+                "JSON Calendar Addition",
                 fontFamily = FontFamily.Monospace,
                 fontSize   = 13.sp,
                 color      = Color(0xFF00FF88)
@@ -1830,7 +1987,7 @@ private fun DevToolsSheet(
             ) {
                 if (jsonText.isEmpty()) {
                     Text(
-                        "// Paste your event JSON here, then tap Inject ...",
+                        "// paste your JSON here ...",
                         style = TextStyle(fontFamily = FontFamily.Monospace, color = Color(0xFF444444), fontSize = 12.sp)
                     )
                 }

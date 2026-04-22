@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -28,6 +30,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +49,9 @@ import com.example.calzone.data.rrule.RruleExpander
 import com.example.calzone.data.rrule.RruleFreq
 import com.example.calzone.data.rrule.RruleParser
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val dlgBg     = Color(0xFF1E1E1E)
@@ -95,6 +100,7 @@ fun RecurrenceDialog(
     var countStr by remember { mutableStateOf((parsed?.count ?: 10).toString()) }
     var untilStr by remember { mutableStateOf(parsed?.until ?: dtStart.plusMonths(3)
         .format(DateTimeFormatter.ofPattern("yyyyMMdd"))) }
+    var showUntilDatePicker by remember { mutableStateOf(false) }
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Column(
@@ -211,6 +217,25 @@ fun RecurrenceDialog(
                                 )
                             )
                         }
+                        if (mode == "until" && endMode == "until") {
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(dlgChip)
+                                    .clickable { showUntilDatePicker = true }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = runCatching {
+                                        LocalDate.parse(untilStr, DateTimeFormatter.ofPattern("yyyyMMdd"))
+                                            .format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
+                                    }.getOrDefault(untilStr),
+                                    color    = dlgAccent,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -234,6 +259,35 @@ fun RecurrenceDialog(
                 ) { Text("Done") }
             }
         }
+    }
+
+    // DatePickerDialog for "On date" end condition (outside BasicAlertDialog)
+    if (showUntilDatePicker) {
+        val dpState = rememberDatePickerState(
+            initialSelectedDateMillis = runCatching {
+                LocalDate.parse(untilStr, DateTimeFormatter.ofPattern("yyyyMMdd"))
+                    .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.getOrDefault(System.currentTimeMillis())
+        )
+        DatePickerDialog(
+            onDismissRequest = { showUntilDatePicker = false },
+            confirmButton    = {
+                TextButton(onClick = {
+                    dpState.selectedDateMillis?.let { ms ->
+                        untilStr = Instant.ofEpochMilli(ms)
+                            .atZone(ZoneId.systemDefault())
+                            .toLocalDate()
+                            .format(DateTimeFormatter.ofPattern("yyyyMMdd"))
+                    }
+                    showUntilDatePicker = false
+                }) { Text("OK", color = dlgAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUntilDatePicker = false }) {
+                    Text("Cancel", color = dlgDim)
+                }
+            }
+        ) { DatePicker(state = dpState) }
     }
 }
 

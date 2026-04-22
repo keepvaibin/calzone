@@ -29,11 +29,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,22 +47,42 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.calzone.ui.viewmodel.CalendarViewMode
 
-private val stBg     = Color(0xFF000000)  // True AMOLED
-private val stSurf   = Color(0xFF0D0D0D)
-private val stDiv    = Color(0xFF2C2C2C)
-private val stText   = Color(0xFFFFFFFF)
-private val stDim    = Color(0xFFAAAAAA)
-private val stAccent = Color(0xFF6CB4F5)  // Samsung Blue
+private var stBg     by mutableStateOf(Color(0xFF000000))
+private var stSurf   by mutableStateOf(Color(0xFF0D0D0D))
+private var stDiv    by mutableStateOf(Color(0xFF2C2C2C))
+private var stText   by mutableStateOf(Color(0xFFFFFFFF))
+private var stDim    by mutableStateOf(Color(0xFFAAAAAA))
+private var stAccent by mutableStateOf(Color(0xFF6CB4F5))
 
 /**
  * Full-screen settings composable.
- * Sections: View, Events, Timezone, Notifications, Appearance, Filters, Chronotype.
+ * Sections: View, Events, Timezone, Notifications, Appearance, Batch Import.
  */
 @Composable
 fun SettingsScreen(
     onBack      : () -> Unit = {},
+    themeMode   : String? = null,
+    onThemeModeChange: ((String) -> Unit)? = null,
     viewModel   : SettingsViewModel = hiltViewModel()
 ) {
+    val persistedThemeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val effectiveThemeMode = themeMode ?: persistedThemeMode ?: "OLED"
+
+    // Compute theme colours synchronously — children see correct values on first frame (no flash)
+    when (effectiveThemeMode) {
+        "LIGHT" -> {
+            stBg = Color(0xFFFAFAFA); stSurf = Color(0xFFF2F2F7); stDiv = Color(0xFFD1D1D6)
+            stText = Color(0xFF1C1C1E); stDim = Color(0xFF6C6C70); stAccent = Color(0xFF4B9DFF)
+        }
+        "DARK" -> {
+            stBg = Color(0xFF1C1C1E); stSurf = Color(0xFF2C2C2E); stDiv = Color(0xFF48484A)
+            stText = Color(0xFFFFFFFF); stDim = Color(0xFF8E8E93); stAccent = Color(0xFF6CB4F5)
+        }
+        else -> {
+            stBg = Color(0xFF000000); stSurf = Color(0xFF0D0D0D); stDiv = Color(0xFF2C2C2C)
+            stText = Color(0xFFFFFFFF); stDim = Color(0xFFAAAAAA); stAccent = Color(0xFF6CB4F5)
+        }
+    }
     val defaultView      by viewModel.defaultView.collectAsStateWithLifecycle()
     val firstDow         by viewModel.firstDayOfWeek.collectAsStateWithLifecycle()
     val showWeekNumbers  by viewModel.showWeekNumbers.collectAsStateWithLifecycle()
@@ -68,14 +91,18 @@ fun SettingsScreen(
     val lockTimezone     by viewModel.lockTimezone.collectAsStateWithLifecycle()
     val homeTimezone     by viewModel.homeTimezone.collectAsStateWithLifecycle()
     val bypassDnd        by viewModel.bypassDnd.collectAsStateWithLifecycle()
-    val oledBlack        by viewModel.oledBlack.collectAsStateWithLifecycle()
     val showPastEvents   by viewModel.showPastEvents.collectAsStateWithLifecycle()
     val hideDeclined     by viewModel.hideDeclined.collectAsStateWithLifecycle()
     val use24h           by viewModel.use24HourTime.collectAsStateWithLifecycle()
     val multiDayCount    by viewModel.multiDayCount.collectAsStateWithLifecycle()
     val showWeather      by viewModel.showWeather.collectAsStateWithLifecycle()
-    val showChronotype   by viewModel.showChronotype.collectAsStateWithLifecycle()
     val weatherSyncStatus by viewModel.weatherSyncStatus.collectAsStateWithLifecycle()
+
+    var showBatchImport by remember { mutableStateOf(false) }
+    if (showBatchImport) {
+        BatchImportScreen(onBack = { showBatchImport = false }, themeMode = effectiveThemeMode)
+        return
+    }
 
     // Permission launcher: request ACCESS_FINE_LOCATION, then sync if granted
     val context = LocalContext.current
@@ -147,7 +174,7 @@ fun SettingsScreen(
             ) {
                 Text(
                     text       = weatherSyncStatus ?: "Force Sync Weather Now",
-                    color      = Color(0xFF000000),
+                    color      = if (effectiveThemeMode == "LIGHT") Color(0xFF14314F) else Color(0xFF000000),
                     fontWeight = FontWeight.SemiBold,
                     fontSize   = 14.sp
                 )
@@ -160,7 +187,13 @@ fun SettingsScreen(
                 onValueChange = { viewModel.setMultiDayCount(it.toInt()) },
                 valueRange    = 1f..14f,
                 steps         = 12,
-                colors        = SliderDefaults.colors(thumbColor = stAccent, activeTrackColor = stAccent),
+                colors        = SliderDefaults.colors(
+                    thumbColor = stAccent,
+                    activeTrackColor = stAccent,
+                    inactiveTrackColor = stDiv,
+                    activeTickColor = stAccent.copy(alpha = 0.55f),
+                    inactiveTickColor = stDiv
+                ),
                 modifier      = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
             )
 
@@ -172,7 +205,13 @@ fun SettingsScreen(
                 onValueChange = { viewModel.setDefaultDurationMins(it.toInt()) },
                 valueRange    = 15f..480f,
                 steps         = 30,
-                colors        = SliderDefaults.colors(thumbColor = stAccent, activeTrackColor = stAccent),
+                colors        = SliderDefaults.colors(
+                    thumbColor = stAccent,
+                    activeTrackColor = stAccent,
+                    inactiveTrackColor = stDiv,
+                    activeTickColor = stAccent.copy(alpha = 0.55f),
+                    inactiveTickColor = stDiv
+                ),
                 modifier      = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
             )
             SettingsLabel("Default reminder: $defaultReminder min before")
@@ -181,7 +220,13 @@ fun SettingsScreen(
                 onValueChange = { viewModel.setDefaultReminderMins(it.toInt()) },
                 valueRange    = 0f..120f,
                 steps         = 23,
-                colors        = SliderDefaults.colors(thumbColor = stAccent, activeTrackColor = stAccent),
+                colors        = SliderDefaults.colors(
+                    thumbColor = stAccent,
+                    activeTrackColor = stAccent,
+                    inactiveTrackColor = stDiv,
+                    activeTickColor = stAccent.copy(alpha = 0.55f),
+                    inactiveTickColor = stDiv
+                ),
                 modifier      = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
             )
             SettingToggle("Show past events", showPastEvents, viewModel::setShowPastEvents)
@@ -198,29 +243,42 @@ fun SettingsScreen(
 
             // ── APPEARANCE ───────────────────────────────────────────────────
             SettingsSection("APPEARANCE")
-            SettingToggle("OLED black theme", oledBlack, viewModel::setOledBlack)
-
-            // ── CHRONOTYPE ───────────────────────────────────────────────────
-            SettingsSection("CHRONOTYPE HEATMAP")
-            SettingToggle("Show energy heatmap", showChronotype, viewModel::setShowChronotype)
-            SettingsLabel("Preset:")
+            SettingsLabel("Theme")
             Row(
-                modifier             = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                modifier              = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("morning" to "Morning", "owl" to "Night Owl", "bimodal" to "Bimodal").forEach { (id, label) ->
+                listOf("LIGHT" to "Light", "DARK" to "Dark", "OLED" to "OLED Black").forEach { (id, label) ->
+                    val selected = effectiveThemeMode == id
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                            .background(stSurf)
-                            .clickable { viewModel.setChronotypePreset(id) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .weight(1f)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(if (selected) stAccent else stSurf)
+                            .clickable { (onThemeModeChange ?: viewModel::setThemeMode)(id) }
+                            .padding(vertical = 12.dp)
                     ) {
-                        Text(label, color = stText, fontSize = 12.sp)
+                        Text(
+                            text       = label,
+                            color      = if (selected) {
+                                if (effectiveThemeMode == "LIGHT") Color(0xFF14314F) else Color.White
+                            } else stDim,
+                            fontSize   = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            textAlign  = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                     }
                 }
             }
+
+            // ── BATCH IMPORT ──────────────────────────────────────────────
+            SettingsSection("BATCH IMPORT")
+            SettingItem(
+                label   = "Import calendar file",
+                detail  = ".ics / iCal",
+                onClick = { showBatchImport = true }
+            )
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -266,7 +324,14 @@ private fun SettingToggle(label: String, value: Boolean, onToggle: (Boolean) -> 
         Switch(
             checked         = value,
             onCheckedChange = onToggle,
-            colors          = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = stAccent)
+            colors          = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = stAccent,
+                checkedBorderColor = stAccent,
+                uncheckedThumbColor = if (stBg.luminance() > 0.5f) Color.White else Color(0xFFDDDDDD),
+                uncheckedTrackColor = stDiv,
+                uncheckedBorderColor = stDiv
+            )
         )
     }
 }
@@ -308,7 +373,9 @@ private fun SettingDropdown(
                 ) {
                     Text(
                         text     = opt[0] + opt.drop(1).lowercase(),
-                        color    = if (sel) Color.White else stDim,
+                        color    = if (sel) {
+                            if (stBg.luminance() > 0.5f) Color(0xFF14314F) else Color.White
+                        } else stDim,
                         fontSize = 12.sp,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
                     )
