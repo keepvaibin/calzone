@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.window.Dialog
 import com.example.calzone.data.db.EventEntity
 import com.example.calzone.ui.dashboard.parseEventColor
 import java.time.OffsetDateTime
@@ -61,10 +64,10 @@ private val DISPLAY_FMT = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy · h:mm 
 fun EventDetailSheet(
     event     : EventEntity,
     onDismiss : () -> Unit,
-    onDelete  : (EventEntity) -> Unit
+    onDelete  : (EventEntity, DeleteMode) -> Unit
 ) {
-    val sheetState      = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmDelete   by remember { mutableStateOf(false) }
+    var deleteMode      by remember { mutableStateOf(DeleteMode.THIS_EVENT) }
     val accentColor     = remember(event.uiColorHex) { parseEventColor(event.uiColorHex) }
 
     // Formatted time range
@@ -84,94 +87,89 @@ fun EventDetailSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState       = sheetState,
-        containerColor   = BG,
-        contentColor     = TEXT,
-        dragHandle = {
-            Box(
-                modifier = Modifier.padding(vertical = 10.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .background(Color(0xFF444444), RoundedCornerShape(2.dp))
-            )
-        }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(BG)
         ) {
-            // ── Header ───────────────────────────────────────────────────────
-            Row(
-                modifier          = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
             ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, "Close", tint = TEXT_DIM)
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = { confirmDelete = true }) {
-                    Icon(Icons.Default.DeleteOutline, "Delete", tint = DANGER)
-                }
-            }
-
-            // ── Color bar + title ─────────────────────────────────────────────
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier.size(width = 4.dp, height = 40.dp)
-                        .background(accentColor, RoundedCornerShape(2.dp))
-                )
-                Column {
-                    Text(
-                        text       = event.title,
-                        fontSize   = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color      = TEXT
-                    )
-                    if (event.isRecurring) {
-                        Text("Recurring event", fontSize = 11.sp, color = TEXT_DIM)
+                // ── Header ───────────────────────────────────────────────────────
+                Row(
+                    modifier          = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, "Close", tint = TEXT_DIM)
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Default.DeleteOutline, "Delete", tint = DANGER)
                     }
                 }
-            }
 
-            HorizontalDivider(color = DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
-
-            // ── Time ─────────────────────────────────────────────────────────
-            DetailRow(
-                icon  = Icons.Default.AccessTime,
-                label = timeRange
-            )
-
-            // ── Description ──────────────────────────────────────────────────
-            if (event.description.isNotBlank()) {
-                HorizontalDivider(color = DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 4.dp))
+                // ── Color bar + title ─────────────────────────────────────────────
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Spacer(modifier = Modifier.width(20.dp))
-                    Text(
-                        text     = event.description,
-                        fontSize = 14.sp,
-                        color    = TEXT_DIM,
-                        modifier = Modifier.weight(1f)
+                    Box(
+                        modifier = Modifier.size(width = 4.dp, height = 40.dp)
+                            .background(accentColor, RoundedCornerShape(2.dp))
+                    )
+                    Column {
+                        Text(
+                            text       = event.title,
+                            fontSize   = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color      = TEXT
+                        )
+                        if (event.isRecurring) {
+                            Text("Recurring event", fontSize = 11.sp, color = TEXT_DIM)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
+
+                // ── Time ─────────────────────────────────────────────────────────
+                DetailRow(
+                    icon  = Icons.Default.AccessTime,
+                    label = timeRange
+                )
+
+                // ── Description ──────────────────────────────────────────────────
+                if (event.description.isNotBlank()) {
+                    HorizontalDivider(color = DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Spacer(modifier = Modifier.width(20.dp))
+                        Text(
+                            text     = event.description,
+                            fontSize = 14.sp,
+                            color    = TEXT_DIM,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // ── All-day badge ─────────────────────────────────────────────────
+                if (event.isAllDay) {
+                    HorizontalDivider(color = DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 4.dp))
+                    DetailRow(
+                        icon  = Icons.Default.NotificationsNone,
+                        label = "All-day event"
                     )
                 }
-            }
 
-            // ── All-day badge ─────────────────────────────────────────────────
-            if (event.isAllDay) {
-                HorizontalDivider(color = DIVIDER, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 4.dp))
-                DetailRow(
-                    icon  = Icons.Default.NotificationsNone,
-                    label = "All-day event"
-                )
+                Spacer(modifier = Modifier.height(8.dp))
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
@@ -179,11 +177,36 @@ fun EventDetailSheet(
     if (confirmDelete) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title            = { Text("Delete event?", color = TEXT) },
-            text             = { Text("\"${event.title}\" will be permanently deleted.", color = TEXT_DIM) },
+            title            = { Text(if (event.isRecurring) "Delete recurring event" else "Delete event?", color = TEXT) },
+            text             = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (event.isRecurring) {
+                        Text("This is a recurring event. Which occurrences would you like to delete?", color = TEXT_DIM)
+                        Column {
+                            DeleteOption(
+                                label    = "This event",
+                                selected = deleteMode == DeleteMode.THIS_EVENT,
+                                onClick  = { deleteMode = DeleteMode.THIS_EVENT }
+                            )
+                            DeleteOption(
+                                label    = "This and following events",
+                                selected = deleteMode == DeleteMode.THIS_AND_FUTURE,
+                                onClick  = { deleteMode = DeleteMode.THIS_AND_FUTURE }
+                            )
+                            DeleteOption(
+                                label    = "All events",
+                                selected = deleteMode == DeleteMode.ALL_EVENTS,
+                                onClick  = { deleteMode = DeleteMode.ALL_EVENTS }
+                            )
+                        }
+                    } else {
+                        Text("\"${event.title}\" will be permanently deleted.", color = TEXT_DIM)
+                    }
+                }
+            },
             containerColor   = Color(0xFF1E1E1E),
             confirmButton    = {
-                TextButton(onClick = { onDelete(event); confirmDelete = false }) {
+                TextButton(onClick = { onDelete(event, deleteMode); confirmDelete = false }) {
                     Text("Delete", color = DANGER, fontWeight = FontWeight.SemiBold)
                 }
             },
@@ -191,6 +214,20 @@ fun EventDetailSheet(
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+enum class DeleteMode { THIS_EVENT, THIS_AND_FUTURE, ALL_EVENTS }
+
+@Composable
+private fun DeleteOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = null)
+        Text(label, color = TEXT, fontSize = 14.sp)
     }
 }
 

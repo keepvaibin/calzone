@@ -71,9 +71,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -605,6 +608,12 @@ fun CalzoneDashboard(
                             fontSize   = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            tint = CAL_TEXT,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -647,7 +656,8 @@ fun CalzoneDashboard(
         EventDetailSheet(
             event     = selectedEvent!!,
             onDismiss = { viewModel.selectedEvent.value = null },
-            onDelete  = { ev ->
+            onDelete  = { ev, mode ->
+                // TODO: Implement mode handling in ViewModel
                 viewModel.deleteEvent(ev)
                 viewModel.selectedEvent.value = null
             }
@@ -685,12 +695,22 @@ fun CalzoneDashboard(
     }
 
     if (showDevTools) {
-        DevToolsSheet(
-            jsonText  = jsonText,
-            uiState   = uiState,
-            viewModel = viewModel,
-            onDismiss = { showDevTools = false }
-        )
+        Dialog(onDismissRequest = {
+            showDevTools = false
+            viewModel.resetState()
+            viewModel.jsonInputText.value = ""
+        }) {
+            DevToolsIsland(
+                jsonText  = jsonText,
+                uiState   = uiState,
+                viewModel = viewModel,
+                onDismiss = {
+                    showDevTools = false
+                    viewModel.resetState()
+                    viewModel.jsonInputText.value = ""
+                }
+            )
+        }
     }
 
     if (showSettings) {
@@ -2035,42 +2055,46 @@ private fun FoldFlexBottomPanel(
         }
     }
 }
-// --- JSON Calendar Addition sheet -------------------------------------------
+// --- JSON Calendar Addition Island ------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DevToolsSheet(
+private fun DevToolsIsland(
     jsonText  : String,
     uiState   : UiState,
     viewModel : CalzoneViewModel,
     onDismiss : () -> Unit
 ) {
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor   = Color(0xFF1A1A1A),
-        contentColor     = CAL_TEXT,
-        dragHandle = {
-            Box(
-                modifier = Modifier.padding(vertical = 10.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFF444444))
-            )
+    // When success, dismiss after a short delay
+    LaunchedEffect(uiState) {
+        if (uiState is UiState.Success) {
+            delay(1500)
+            onDismiss()
         }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF1A1A1A))
+            .padding(20.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
                 "JSON Calendar Addition",
                 fontFamily = FontFamily.Monospace,
-                fontSize   = 13.sp,
+                fontSize   = 14.sp,
+                fontWeight = FontWeight.Bold,
                 color      = Color(0xFF00FF88)
             )
             Box(
-                modifier = Modifier.fillMaxWidth().height(220.dp)
-                    .background(Color(0xFF0D0D0D), RoundedCornerShape(8.dp)).padding(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .background(Color(0xFF0D0D0D), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
             ) {
                 if (jsonText.isEmpty()) {
                     Text(
@@ -2091,6 +2115,7 @@ private fun DevToolsSheet(
                     cursorBrush = SolidColor(Color(0xFF00FF88))
                 )
             }
+
             AnimatedContent(
                 targetState    = uiState,
                 transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
@@ -2103,29 +2128,35 @@ private fun DevToolsSheet(
                 ) {
                     when (state) {
                         is UiState.Error   -> Text("✕  ${state.message}", fontSize = 11.sp, color = CAL_TIME_LINE, modifier = Modifier.weight(1f))
-                        is UiState.Success -> Text("✓  Injected: ${state.eventTitle}", fontSize = 11.sp, color = Color(0xFF4CAF50), modifier = Modifier.weight(1f))
+                        is UiState.Success -> Text("✓  Injected!", fontSize = 11.sp, color = Color(0xFF4CAF50), modifier = Modifier.weight(1f))
                         else               -> Spacer(modifier = Modifier.weight(1f))
                     }
-                    Button(
-                        onClick = { if (state !is UiState.Parsing) viewModel.injectPayload() },
-                        shape   = RoundedCornerShape(8.dp),
-                        colors  = ButtonDefaults.buttonColors(
-                            containerColor = when (state) {
-                                is UiState.Success -> Color(0xFF4CAF50)
-                                is UiState.Error   -> CAL_TIME_LINE
-                                else               -> CAL_ACCENT
-                            }
-                        )
-                    ) {
-                        when (state) {
-                            is UiState.Parsing ->
-                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            is UiState.Success ->
-                                Icon(Icons.Default.Check, null, modifier = Modifier.size(18.dp))
-                            else -> {
-                                Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Inject", fontFamily = FontFamily.Monospace)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Cancel", color = CAL_TEXT_DIM)
+                        }
+                        Button(
+                            onClick = { if (state !is UiState.Parsing) viewModel.injectPayload() },
+                            shape   = RoundedCornerShape(12.dp),
+                            colors  = ButtonDefaults.buttonColors(
+                                containerColor = when (state) {
+                                    is UiState.Success -> Color(0xFF4CAF50)
+                                    is UiState.Error   -> CAL_TIME_LINE
+                                    else               -> CAL_ACCENT
+                                }
+                            )
+                        ) {
+                            when (state) {
+                                is UiState.Parsing ->
+                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                is UiState.Success ->
+                                    Icon(Icons.Default.Check, null, modifier = Modifier.size(18.dp))
+                                else -> {
+                                    Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Inject", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
