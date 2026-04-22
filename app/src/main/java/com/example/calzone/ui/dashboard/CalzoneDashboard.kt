@@ -30,13 +30,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,7 +90,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -329,8 +325,8 @@ fun CalzoneDashboard(
 
     val drawerScrimColor = when (themeMode) {
         "LIGHT" -> Color(0xB3000000)
-        "DARK" -> Color(0xD9000000)
-        else -> Color(0xEA000000)
+        "DARK" -> Color(0x99000000)
+        else -> Color(0x99000000)
     }
 
     ModalNavigationDrawer(
@@ -347,12 +343,17 @@ fun CalzoneDashboard(
                 onTrashClick     = { showTrash = true; scope.launch { drawerState.close() } },
                 onDevToolsClick  = { showDevTools = true; scope.launch { drawerState.close() } },
                 onBranchesClick  = { showBranches = true; scope.launch { drawerState.close() } },
-                onP2pSyncClick   = { showP2pSync = true; scope.launch { drawerState.close() } }
+                onP2pSyncClick   = { showP2pSync = true; scope.launch { drawerState.close() } },
+                onSettingsClick  = { showSettings = true; scope.launch { drawerState.close() } }
             )
         },
         scrimColor = drawerScrimColor
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(if (drawerState.targetValue != DrawerValue.Closed || drawerState.isAnimationRunning) 16.dp else 0.dp)
+        ) {
             Scaffold(
                 modifier            = Modifier.fillMaxSize(),
                 containerColor      = CAL_BG,
@@ -757,13 +758,14 @@ private fun CalzoneDrawer(
     onTrashClick    : () -> Unit,
     onDevToolsClick : () -> Unit,
     onBranchesClick : () -> Unit,
-    onP2pSyncClick  : () -> Unit
+    onP2pSyncClick  : () -> Unit,
+    onSettingsClick : () -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val isLargeFoldLayout = configuration.screenWidthDp >= 700
     val drawerWidthFraction = if (isLargeFoldLayout) 0.46f else 0.82f
     val drawerCornerRadius = 16.dp
-    val drawerSurfaceAlpha = 0.97f
+    val drawerSurfaceAlpha = 0.94f
     val drawerBlurRadius = 16.dp
 
     ModalDrawerSheet(
@@ -779,9 +781,16 @@ private fun CalzoneDrawer(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(drawerCornerRadius))
-                .blur(drawerBlurRadius)
-                .background(CAL_DRAWER_BG.copy(alpha = drawerSurfaceAlpha))
         ) {
+            // Background blur layer (underneath the content)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(CAL_DRAWER_BG.copy(alpha = drawerSurfaceAlpha))
+                    .blur(drawerBlurRadius)
+            )
+
+            // Content layer (NOT blurred)
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -798,6 +807,9 @@ private fun CalzoneDrawer(
                 ) {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Menu, null, tint = CAL_TEXT, modifier = Modifier.size(24.dp))
+                    }
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(Icons.Default.Settings, null, tint = CAL_TEXT, modifier = Modifier.size(24.dp))
                     }
                 }
 
